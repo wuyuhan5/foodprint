@@ -158,20 +158,14 @@ const map = L.map('map', {
   attributionControl: true
 });
 
-const lightBaseLayer = L.tileLayer(
-  'https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom: 16, attribution: 'Tiles &copy; Esri' }
-);
-const lightRefLayer = L.tileLayer(
-  'https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom: 16 }
-);
+const lightGroup = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
+).addTo(map);
 const streetLayer = L.tileLayer(
   'https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
   { maxZoom: 18, attribution: 'Tiles &copy; Esri' }
 );
-
-const lightGroup = L.layerGroup([lightBaseLayer, lightRefLayer]).addTo(map);
 const markersLayer = L.layerGroup().addTo(map);
 
 map.on('click', async (e) => {
@@ -233,6 +227,8 @@ async function loadPlaces() {
       .order('created_at', { ascending: false });
     if (error) {
       showToast('读取云端数据失败：' + error.message);
+      state.places = [];
+      renderAll();
       return;
     }
     state.places = data || [];
@@ -475,7 +471,7 @@ function renderSidePanel() {
   if (state.activeTab === 'profile') {
     searchWrap.classList.add('hidden');
     renderProfileContent(contentEl);
-    lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
     return;
   }
 
@@ -786,7 +782,7 @@ function renderDetailSheet(p) {
   }
   const cancDel = document.getElementById('cancelDeleteBtn');
   if (cancDel) cancDel.addEventListener('click', () => { state.pendingDeleteId = null; renderDetailSheet(p); });
-  lucide.createIcons();
+  if (window.lucide) lucide.createIcons();
 }
 
 function closeDetailSheet() {
@@ -823,7 +819,7 @@ function openAddModal() {
   updateMatchedSummary();
   syncAddFormUI();
   document.getElementById('addModalOverlay').classList.remove('hidden');
-  lucide.createIcons();
+  if (window.lucide) lucide.createIcons();
 }
 
 function closeAddModal() {
@@ -1075,7 +1071,7 @@ function openRandomPicker() {
   if (pool.length === 0) { showToast('当前筛选下没有可抽取的地点'); return; }
   document.getElementById('randomModal').classList.remove('hidden');
   runRandomShuffle(pool);
-  lucide.createIcons();
+  if (window.lucide) lucide.createIcons();
 }
 
 function runRandomShuffle(pool) {
@@ -1117,7 +1113,7 @@ function renderAll() {
   renderCityDropdown();
   renderMarkers();
   renderSidePanel();
-  lucide.createIcons();
+  if (window.lucide) lucide.createIcons();
 }
 
 // Bind Events
