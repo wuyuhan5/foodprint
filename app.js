@@ -1,5 +1,5 @@
 // =============================================================================
-// FoodPrint 2.2 · Dual-Entry Frontend + Full Edit Support + Long-Name Wrapping
+// FoodPrint 2.3 · Dual-Entry + Edit + AMap Auto Price & Open Hours Sync
 // =============================================================================
 const CFG = window.FOODPRINT_CONFIG || {};
 const HAS_SUPABASE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
@@ -40,7 +40,7 @@ const DEMO_PLACES = [
     price: '¥150-300',
     tags: ['超级美味', '值得二刷', '约会首选'],
     review: '每次不知道吃什么都会回访的宝藏小馆，光线和出品都很稳。',
-    notes: '周末晚餐建议提前一天订窗边位。',
+    notes: '营业时间：11:30-14:30, 17:30-22:00\n周末晚餐建议提前一天订窗边位。',
     created_at: '2026-12-10T10:00:00Z'
   },
   {
@@ -57,7 +57,7 @@ const DEMO_PLACES = [
     price: '¥50内',
     tags: ['拍照氛围', '适合聊天', '安静放空'],
     review: '藏在创意园老厂房树影里的洞石吧台，冰 Dirty 和巴斯克蛋糕很绝。',
-    notes: '下午三点斜阳洒在桌面最好看。',
+    notes: '营业时间：10:00-19:30\n下午三点斜阳洒在桌面最好看。',
     created_at: '2026-12-08T10:00:00Z'
   },
   {
@@ -74,7 +74,7 @@ const DEMO_PLACES = [
     price: '¥50-150',
     tags: ['超级美味', '适合独食', '值得二刷'],
     review: '一对一选豆冲煮体验极佳，顺便带两包小众烘焙商熟豆回深圳。',
-    notes: '无堂食座位，工作日早十点基本不用排队。',
+    notes: '营业时间：10:00-18:00\n无堂食座位，工作日早十点基本不用排队。',
     created_at: '2026-12-01T10:00:00Z'
   }
 ];
@@ -106,6 +106,46 @@ const state = {
 
 function canEdit() {
   return !HAS_SUPABASE || Boolean(state.user);
+}
+
+// =============================================================================
+// BUSINESS INFO HELPERS (Open Hours + Price Tier Mapping)
+// =============================================================================
+function cleanAmapStr(v) {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+function mapCostToPriceTier(costRaw) {
+  const num = parseFloat(cleanAmapStr(costRaw));
+  if (!Number.isFinite(num) || num < 0) return null;
+  if (num === 0) return '免费';
+  if (num <= 50) return '¥50内';
+  if (num <= 150) return '¥50-150';
+  if (num <= 300) return '¥150-300';
+  return '¥300+';
+}
+
+function parsePlaceNotes(rawNotes) {
+  const lines = String(rawNotes || '').split(/\r?\n/);
+  let openHours = '';
+  const remarkLines = [];
+  for (const line of lines) {
+    const m = line.match(/^\s*营业时间[：:]\s*(.+)\s*$/);
+    if (m && !openHours) {
+      openHours = m[1].trim();
+    } else if (line.trim() !== '') {
+      remarkLines.push(line);
+    }
+  }
+  return { openHours, remark: remarkLines.join('\n').trim() };
+}
+
+function packPlaceNotes(openHours, remark) {
+  const oh = String(openHours || '').trim();
+  const rm = String(remark || '').trim();
+  if (oh && rm) return `营业时间：${oh}\n${rm}`;
+  if (oh) return `营业时间：${oh}`;
+  return rm;
 }
 
 // =============================================================================
@@ -832,6 +872,7 @@ function renderDetailSheet(p) {
     : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
   const navLabel = inCN ? '高德地图导航（已自动纠偏）' : 'Google Maps 导航';
   const titleSizeClass = getDetailTitleSizeClass(p.name);
+  const { openHours, remark } = parsePlaceNotes(p.notes);
 
   sheet.innerHTML = `
     <div class="relative px-6 pt-6 pb-5 border-b border-ink/6 shrink-0" style="background: linear-gradient(180deg, ${cat.tint} 0%, #FFFFFF 100%);">
@@ -869,14 +910,22 @@ function renderDetailSheet(p) {
     </div>
 
     <div class="flex-1 overflow-y-auto no-scrollbar p-6 space-y-5 bg-white/60">
-      <div class="flex items-center justify-between gap-3 bg-paper rounded-2xl p-3.5 border border-ink/6">
-        <div class="min-w-0">
-          <div class="text-xs font-medium text-ink break-words">${escapeHTML(p.address || `${p.country} ${p.city}`)}</div>
-          <div class="text-[10px] text-stone font-mono mt-0.5">${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}</div>
+      <div class="bg-paper rounded-2xl p-3.5 border border-ink/6 space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-ink break-words">${escapeHTML(p.address || `${p.country} ${p.city}`)}</div>
+            <div class="text-[10px] text-stone font-mono mt-0.5">${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}</div>
+          </div>
+          <a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="shrink-0 bg-ink hover:bg-zinc-800 text-white text-[11px] font-medium px-3.5 py-2 rounded-full flex items-center gap-1.5 transition">
+            <i data-lucide="navigation" class="w-3 h-3"></i> 导航
+          </a>
         </div>
-        <a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="shrink-0 bg-ink hover:bg-zinc-800 text-white text-[11px] font-medium px-3.5 py-2 rounded-full flex items-center gap-1.5 transition">
-          <i data-lucide="navigation" class="w-3 h-3"></i> 导航
-        </a>
+        ${openHours ? `
+          <div class="pt-2.5 border-t border-ink/6 flex items-start gap-2 text-xs text-ink/85">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-stone shrink-0 mt-0.5"></i>
+            <span class="leading-relaxed break-words">${escapeHTML(openHours)}</span>
+          </div>
+        ` : ''}
       </div>
 
       ${p.tags && p.tags.length ? `
@@ -890,10 +939,10 @@ function renderDetailSheet(p) {
         <p class="text-[13px] text-ink/90 leading-7 bg-white rounded-2xl p-4 border border-ink/6 break-words whitespace-pre-line">${escapeHTML(p.review || '暂无详细心得')}</p>
       </div>
 
-      ${p.notes ? `
+      ${remark ? `
         <div class="bg-amber-50/75 border border-amber-900/10 rounded-2xl p-3.5 flex gap-2.5 text-xs text-amber-950/85">
           <i data-lucide="info" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
-          <span class="leading-relaxed break-words">${escapeHTML(p.notes)}</span>
+          <span class="leading-relaxed break-words whitespace-pre-line">${escapeHTML(remark)}</span>
         </div>
       ` : ''}
 
@@ -949,7 +998,7 @@ function closeDetailSheet() {
 }
 
 // =============================================================================
-// ADD / EDIT MODAL + REGION-SPECIFIC POI SEARCH
+// ADD / EDIT MODAL + REGION-SPECIFIC POI SEARCH (WITH AMAP BUSINESS SYNC)
 // =============================================================================
 function updateMatchedSummary() {
   const c = document.getElementById('fCountry').value.trim() || (IS_OVERSEAS ? '海外' : '中国');
@@ -965,6 +1014,7 @@ function openAddModal() {
   document.getElementById('addPlaceForm').reset();
   document.getElementById('poiSearchInput').value = '';
   document.getElementById('customTagInput').value = '';
+  document.getElementById('fOpenHours').value = '';
   document.getElementById('manualLocBox').classList.add('hidden');
 
   state.formCat = 'restaurant';
@@ -990,7 +1040,7 @@ function openAddModal() {
   document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
 
   document.getElementById('addModalTitle').textContent = IS_OVERSEAS ? '新增海外足迹' : '新增国内足迹';
-  document.getElementById('addModalSub').textContent = IS_OVERSEAS ? '全球 POI 自动匹配 · WGS-84 原生坐标' : '高德自动匹配国内位置与精准纠偏';
+  document.getElementById('addModalSub').textContent = IS_OVERSEAS ? '全球 POI 自动匹配 · WGS-84 原生坐标' : '高德自动匹配位置、人均与营业时间';
   document.getElementById('submitPlaceBtn').textContent = IS_OVERSEAS ? '保存海外足迹' : '保存足迹';
 
   document.getElementById('poiResults').classList.add('hidden');
@@ -1007,12 +1057,14 @@ function openEditModal(place) {
   document.getElementById('poiResults').classList.add('hidden');
   document.getElementById('manualLocBox').classList.add('hidden');
 
+  const { openHours, remark } = parsePlaceNotes(place.notes);
   document.getElementById('fName').value = place.name || '';
   document.getElementById('fCountry').value = place.country || (IS_OVERSEAS ? '' : '中国');
   document.getElementById('fCity').value = place.city || '';
   document.getElementById('fAddress').value = place.address || '';
   document.getElementById('fReview').value = place.review || '';
-  document.getElementById('fNotes').value = place.notes || '';
+  document.getElementById('fOpenHours').value = openHours;
+  document.getElementById('fNotes').value = remark;
 
   state.formCat = place.category || 'restaurant';
   state.formPrice = place.price || '¥50-150';
@@ -1024,7 +1076,7 @@ function openEditModal(place) {
 
   document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
   document.getElementById('addModalTitle').textContent = '编辑足迹';
-  document.getElementById('addModalSub').textContent = '修改店名、位置、评分、标签或心得';
+  document.getElementById('addModalSub').textContent = '修改店名、位置、营业时间、评分或心得';
   document.getElementById('submitPlaceBtn').textContent = '保存修改';
 
   updateMatchedSummary();
@@ -1052,36 +1104,77 @@ function exitPickMode(reopenModal = false) {
   if (reopenModal) document.getElementById('addModalOverlay').classList.remove('hidden');
 }
 
+async function searchAmapPois(q) {
+  const cityHint = state.selectedCity !== 'all' ? `&region=${encodeURIComponent(state.selectedCity)}` : '';
+  // Try AMap POI v5 first (returns rich business.opentime_week / opentime_today / cost)
+  try {
+    const v5Url = `https://restapi.amap.com/v5/place/text?key=${encodeURIComponent(CFG.AMAP_WEB_KEY)}&keywords=${encodeURIComponent(q)}${cityHint}&show_fields=business&page_size=6`;
+    const res = await fetch(v5Url);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.status === '1' && Array.isArray(data.pois) && data.pois.length > 0) {
+        return data.pois.filter(p => p.location).map(p => {
+          const [lngStr, latStr] = p.location.split(',');
+          const wgs = gcj02ToWgs84(Number(latStr), Number(lngStr));
+          const cityName = cleanAmapStr(p.cityname) || cleanAmapStr(p.pname);
+          const biz = p.business || {};
+          const costStr = cleanAmapStr(biz.cost);
+          const openHours = cleanAmapStr(biz.opentime_week) || cleanAmapStr(biz.opentime_today);
+          return {
+            name: cleanAmapStr(p.name),
+            country: '中国',
+            city: cityName.replace(/市$/, ''),
+            address: `${cleanAmapStr(p.adname)}${cleanAmapStr(p.address)}`.trim(),
+            lat: Number(wgs.lat.toFixed(5)),
+            lng: Number(wgs.lng.toFixed(5)),
+            costNum: costStr ? Math.round(parseFloat(costStr)) : null,
+            priceTier: mapCostToPriceTier(costStr),
+            openHours
+          };
+        });
+      }
+    }
+  } catch (e) {}
+
+  // Fallback to AMap POI v3 with extensions=all
+  const cityHintV3 = state.selectedCity !== 'all' ? `&city=${encodeURIComponent(state.selectedCity)}` : '';
+  const v3Url = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(CFG.AMAP_WEB_KEY)}&keywords=${encodeURIComponent(q)}${cityHintV3}&extensions=all&offset=6`;
+  const res = await fetch(v3Url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return (data.pois || []).filter(p => p.location).map(p => {
+    const [lngStr, latStr] = p.location.split(',');
+    const wgs = gcj02ToWgs84(Number(latStr), Number(lngStr));
+    const cityName = (Array.isArray(p.cityname) ? p.pname : p.cityname) || p.pname || '';
+    const ext = p.biz_ext || {};
+    const costStr = cleanAmapStr(ext.cost);
+    const openHours = cleanAmapStr(ext.opentime2) || cleanAmapStr(ext.open_time);
+    return {
+      name: cleanAmapStr(p.name),
+      country: '中国',
+      city: String(cityName).replace(/市$/, ''),
+      address: `${cleanAmapStr(p.adname)}${cleanAmapStr(p.address)}`.trim(),
+      lat: Number(wgs.lat.toFixed(5)),
+      lng: Number(wgs.lng.toFixed(5)),
+      costNum: costStr ? Math.round(parseFloat(costStr)) : null,
+      priceTier: mapCostToPriceTier(costStr),
+      openHours
+    };
+  });
+}
+
 async function runPoiSearch() {
   const q = document.getElementById('poiSearchInput').value.trim();
   const box = document.getElementById('poiResults');
   if (!q) { showToast('请输入店名或地标关键词'); return; }
 
   box.classList.remove('hidden');
-  box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone">正在搜索位置...</div>`;
+  box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone">正在搜索位置与营业信息...</div>`;
   let results = [];
 
   try {
     if (!IS_OVERSEAS && HAS_AMAP) {
-      const cityHint = state.selectedCity !== 'all' ? `&city=${encodeURIComponent(state.selectedCity)}` : '';
-      const url = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(CFG.AMAP_WEB_KEY)}&keywords=${encodeURIComponent(q)}${cityHint}&offset=6`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        results = (data.pois || []).filter(p => p.location).map(p => {
-          const [lngStr, latStr] = p.location.split(',');
-          const wgs = gcj02ToWgs84(Number(latStr), Number(lngStr));
-          const cityName = (Array.isArray(p.cityname) ? p.pname : p.cityname) || p.pname || '';
-          return {
-            name: p.name,
-            country: '中国',
-            city: String(cityName).replace(/市$/, ''),
-            address: `${p.adname || ''}${typeof p.address === 'string' ? p.address : ''}`.trim(),
-            lat: Number(wgs.lat.toFixed(5)),
-            lng: Number(wgs.lng.toFixed(5))
-          };
-        });
-      }
+      results = await searchAmapPois(q);
     } else {
       const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
       if (res.ok) {
@@ -1095,7 +1188,10 @@ async function runPoiSearch() {
             city: props.city || props.state || props.county || props.country || '',
             address: [props.district, props.street, props.housenumber].filter(Boolean).join(' ') || props.city || '',
             lat: Number(lat.toFixed(5)),
-            lng: Number(lng.toFixed(5))
+            lng: Number(lng.toFixed(5)),
+            costNum: null,
+            priceTier: null,
+            openHours: ''
           };
         });
       }
@@ -1110,15 +1206,23 @@ async function runPoiSearch() {
     return;
   }
 
-  box.innerHTML = results.map((item, idx) => `
-    <button type="button" data-poi-idx="${idx}" class="w-full text-left px-3.5 py-2.5 hover:bg-white transition flex items-start justify-between gap-2">
-      <div class="min-w-0">
-        <div class="text-xs font-semibold text-ink truncate">${escapeHTML(item.name)}</div>
-        <div class="text-[10px] text-stone truncate mt-0.5">${escapeHTML(item.country)} · ${escapeHTML(item.city)} ${item.address ? '· ' + escapeHTML(item.address) : ''}</div>
-      </div>
-      <span class="shrink-0 text-[10px] text-terracotta font-medium pt-0.5">选用</span>
-    </button>
-  `).join('');
+  box.innerHTML = results.map((item, idx) => {
+    const bizMeta = [
+      Number.isFinite(item.costNum) && item.costNum > 0 ? `人均约 ¥${item.costNum}` : '',
+      item.openHours ? item.openHours : ''
+    ].filter(Boolean).join(' · ');
+
+    return `
+      <button type="button" data-poi-idx="${idx}" class="w-full text-left px-3.5 py-2.5 hover:bg-white transition flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-ink truncate">${escapeHTML(item.name)}</div>
+          <div class="text-[10px] text-stone truncate mt-0.5">${escapeHTML(item.country)} · ${escapeHTML(item.city)} ${item.address ? '· ' + escapeHTML(item.address) : ''}</div>
+          ${bizMeta ? `<div class="text-[10px] text-terracotta/90 truncate mt-0.5">${escapeHTML(bizMeta)}</div>` : ''}
+        </div>
+        <span class="shrink-0 text-[10px] text-terracotta font-medium pt-0.5">选用</span>
+      </button>
+    `;
+  }).join('');
 
   box.querySelectorAll('[data-poi-idx]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1130,9 +1234,21 @@ async function runPoiSearch() {
       state.formLat = chosen.lat;
       state.formLng = chosen.lng;
       document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
+
+      const syncedBits = [];
+      if (chosen.priceTier) {
+        state.formPrice = chosen.priceTier;
+        syncedBits.push(Number.isFinite(chosen.costNum) && chosen.costNum > 0 ? `人均约 ¥${chosen.costNum}` : chosen.priceTier);
+      }
+      if (chosen.openHours) {
+        document.getElementById('fOpenHours').value = chosen.openHours;
+        syncedBits.push('营业时间');
+      }
+
+      syncAddFormUI();
       updateMatchedSummary();
       box.classList.add('hidden');
-      showToast(`已匹配位置：${chosen.city || chosen.country}`);
+      showToast(syncedBits.length ? `已匹配位置并同步：${syncedBits.join('、')}` : `已匹配位置：${chosen.city || chosen.country}`);
     });
   });
 }
@@ -1231,6 +1347,11 @@ async function handleAddSubmit() {
   btn.textContent = editingId ? '更新中...' : '保存中...';
 
   try {
+    const packedNotes = packPlaceNotes(
+      document.getElementById('fOpenHours').value,
+      document.getElementById('fNotes').value
+    );
+
     const payload = {
       name,
       category: state.formCat,
@@ -1244,7 +1365,7 @@ async function handleAddSubmit() {
       price: state.formPrice,
       tags: [...state.formTags],
       review: document.getElementById('fReview').value.trim(),
-      notes: document.getElementById('fNotes').value.trim()
+      notes: packedNotes
     };
 
     const saved = editingId

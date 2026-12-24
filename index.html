@@ -185,7 +185,7 @@
       <div class="px-6 pt-5 pb-3.5 bg-white/85 backdrop-blur border-b border-ink/5 flex items-center justify-between shrink-0">
         <div>
           <h2 id="addModalTitle" class="font-serif text-lg font-semibold tracking-tight text-ink">新增国内足迹</h2>
-          <p id="addModalSub" class="text-[11px] text-stone mt-0.5">高德自动匹配国内位置与精准纠偏</p>
+          <p id="addModalSub" class="text-[11px] text-stone mt-0.5">高德自动匹配位置、人均与营业时间</p>
         </div>
         <button id="closeAddModalBtn" class="w-8 h-8 rounded-full bg-paper hover:bg-ink/5 flex items-center justify-center text-stone hover:text-ink transition">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -209,7 +209,7 @@
             <input id="poiSearchInput" type="text" placeholder="输入国内店名或地标自动匹配位置..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
             <button type="button" id="poiSearchBtn" class="absolute right-1.5 top-1/2 -translate-y-1/2 bg-ink text-white text-[10px] font-medium px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 transition">匹配</button>
           </div>
-          <div id="poiResults" class="hidden max-h-40 overflow-y-auto no-scrollbar divide-y divide-ink/5 rounded-xl border border-ink/8 bg-paper/70"></div>
+          <div id="poiResults" class="hidden max-h-44 overflow-y-auto no-scrollbar divide-y divide-ink/5 rounded-xl border border-ink/8 bg-paper/70"></div>
           <div class="flex items-center justify-between text-[11px] bg-paper/80 px-3 py-2 rounded-xl border border-ink/5">
             <div class="min-w-0 pr-2">
               <span class="text-emerald-700 font-semibold">● </span>
@@ -285,11 +285,15 @@
           </div>
         </div>
 
-        <!-- Review & Notes -->
+        <!-- Review, Open Hours & Notes -->
         <div class="space-y-3">
           <div>
             <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">我的心得</label>
             <textarea id="fReview" rows="3" placeholder="写下这里打动你的味道、光影或氛围..." class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-3 text-xs text-ink placeholder:text-stone/50 focus:outline-none resize-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">营业时间</label>
+            <input id="fOpenHours" type="text" placeholder="搜店时自动同步，也可手动填写（如 10:00-22:00）" class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-2.5 text-xs text-ink placeholder:text-stone/50 focus:outline-none" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">备注 / 避坑提醒</label>
