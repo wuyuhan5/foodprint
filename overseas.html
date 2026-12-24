@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="FoodPrint 海外版" />
+  <title>FoodPrint · 海外美食与灵感地图</title>
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'sans-serif'],
+            serif: ['Georgia', 'Cambria', 'Times New Roman', 'Songti SC', 'serif']
+          },
+          colors: {
+            paper: '#F7F5F0',
+            ink: '#18181B',
+            stone: '#78716C',
+            terracotta: '#B85D3B',
+            espresso: '#855A32',
+            plum: '#4E3D60',
+            sage: '#46684A',
+            gold: '#C59332'
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body data-region="overseas">
+
+  <!-- FULLSCREEN INTERACTIVE MAP (OVERSEAS GLOBAL WGS-84) -->
+  <div id="map"></div>
+
+  <!-- PICKING LOCATION BANNER -->
+  <div id="pickBanner" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-[1200] glass-dark text-white px-5 py-3 rounded-full flex items-center gap-3 text-sm shadow-2xl">
+    <span class="relative flex h-2.5 w-2.5">
+      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+      <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400"></span>
+    </span>
+    <span class="font-medium tracking-wide">点击地图任意位置标记海外坐标</span>
+    <button id="cancelPickBtn" class="ml-1 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-medium transition">取消</button>
+  </div>
+
+  <!-- TOP FLOATING BAR -->
+  <header class="fixed top-4 left-4 right-4 z-[900] pointer-events-none flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+    <!-- Left: Brand + Overseas Badge + City Switcher -->
+    <div class="flex items-center justify-between lg:justify-start gap-2 pointer-events-auto">
+      <div class="glass-panel rounded-full px-4 py-2 flex items-center gap-2.5 min-w-0">
+        <span class="font-serif text-lg font-semibold tracking-tight text-ink flex items-center gap-1.5 shrink-0">
+          FoodPrint
+          <span class="text-[10px] font-sans font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-full bg-terracotta/12 text-terracotta">海外</span>
+        </span>
+        <span class="h-4 w-px bg-ink/10 shrink-0"></span>
+        <div class="relative min-w-0">
+          <button id="cityDropdownBtn" class="flex items-center gap-1.5 text-xs font-medium text-ink hover:text-terracotta transition py-0.5 max-w-[130px] sm:max-w-none">
+            <i data-lucide="globe-2" class="w-3.5 h-3.5 text-stone shrink-0"></i>
+            <span id="cityDropdownLabel" class="truncate">海外全部</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-stone shrink-0"></i>
+          </button>
+          <div id="cityDropdownMenu" class="hidden absolute left-0 top-10 w-56 glass-panel rounded-2xl p-1.5 z-[1100] origin-top-left">
+            <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-stone">快速飞往海外城市</div>
+            <div id="cityDropdownList" class="flex flex-col gap-0.5 max-h-64 overflow-y-auto no-scrollbar"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Quick Actions: Return to Domestic + Random Button -->
+      <div class="lg:hidden flex items-center gap-1.5 shrink-0">
+        <a href="./index.html" id="regionSwitchMobile" title="返回国内版地图" class="glass-panel rounded-full px-3 h-10 flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-white transition active:scale-95 shrink-0">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-stone"></i>
+          <span>国内版</span>
+          <span id="otherRegionCountMobile" class="hidden text-[10px] font-mono bg-ink/8 text-ink/75 px-1.5 py-0.5 rounded-full">0</span>
+        </a>
+        <button id="randomBtnTop" title="今天去哪？随机抽签" class="glass-panel rounded-full w-10 h-10 flex items-center justify-center text-ink hover:bg-white transition active:scale-95 shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Center: 4-Category Filter Pills -->
+    <div id="categoryBarWrap" class="flex items-center gap-2 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5">
+      <div id="categoryPills" class="flex items-center gap-1.5"></div>
+    </div>
+
+    <!-- Right (Desktop): Domestic Return + Overseas Tile Switch + Random + Add CTA -->
+    <div class="hidden lg:flex items-center gap-2 pointer-events-auto">
+      <a href="./index.html" id="regionSwitchDesktop" title="返回国内版高德地图" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5 active:scale-95">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-stone"></i>
+        <span>国内版</span>
+        <span id="otherRegionCountDesktop" class="hidden text-[10px] font-mono bg-ink/8 text-ink/75 px-1.5 py-0.5 rounded-full">0</span>
+      </a>
+      <button id="mapStyleBtnDesktop" title="切换海外地图底图风格" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5">
+        <i data-lucide="layers" class="w-3.5 h-3.5 text-stone"></i>
+        <span id="mapStyleLabelDesktop">Esri 全球</span>
+      </button>
+      <button id="randomBtnDesktop" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5 active:scale-95">
+        <i data-lucide="dices" class="w-3.5 h-3.5 text-terracotta"></i>
+        <span>随缘抽签</span>
+      </button>
+      <button id="openAddBtnDesktop" class="owner-only bg-ink hover:bg-zinc-800 text-white rounded-full px-4 py-2 text-xs font-medium shadow-lg transition flex items-center gap-1.5 active:scale-95">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>新增足迹</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- DESKTOP LEFT FLOATING SIDEBAR / MOBILE FULL-HEIGHT LIST & PROFILE -->
+  <aside id="sidePanel" class="fixed z-[850] top-28 lg:top-20 bottom-20 left-4 right-4 lg:right-auto lg:bottom-5 lg:w-[376px] glass-panel rounded-[26px] flex flex-col overflow-hidden sheet-transition hidden lg:flex">
+    <div class="hidden lg:flex items-center justify-between px-4 pt-4 pb-3 border-b border-ink/5 shrink-0">
+      <div class="flex items-center bg-paper p-1 rounded-full border border-ink/5 w-full">
+        <button data-tab="map" class="desktop-tab flex-1 py-1.5 rounded-full text-xs font-medium transition flex items-center justify-center gap-1.5">
+          <i data-lucide="compass" class="w-3.5 h-3.5"></i> 探索卡片
+        </button>
+        <button data-tab="list" class="desktop-tab flex-1 py-1.5 rounded-full text-xs font-medium transition flex items-center justify-center gap-1.5">
+          <i data-lucide="list-filter" class="w-3.5 h-3.5"></i> 足迹列表
+        </button>
+        <button data-tab="profile" class="desktop-tab flex-1 py-1.5 rounded-full text-xs font-medium transition flex items-center justify-center gap-1.5">
+          <i data-lucide="user-round" class="w-3.5 h-3.5"></i> 我的
+        </button>
+      </div>
+    </div>
+
+    <!-- Search & Sort Bar -->
+    <div id="searchBarWrap" class="px-4 pt-3.5 pb-2.5 border-b border-ink/5 shrink-0 space-y-2.5">
+      <div class="relative">
+        <i data-lucide="search" class="w-4 h-4 text-stone absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+        <input id="searchInput" type="text" placeholder="搜索海外店名、国家、城市或心得..." class="w-full bg-paper/90 border border-ink/8 rounded-2xl pl-10 pr-9 py-2.5 text-xs text-ink placeholder:text-stone/70 focus:outline-none focus:ring-2 focus:ring-ink/15 transition" />
+        <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-stone hover:text-ink">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+      <div class="flex items-center justify-between text-[11px]">
+        <div class="text-stone font-medium">海外收录 <span id="resultCount" class="text-ink font-semibold font-serif text-xs">0</span> 处亲测足迹</div>
+        <select id="sortSelect" class="bg-transparent text-stone hover:text-ink font-medium focus:outline-none cursor-pointer">
+          <option value="newest">最新收录</option>
+          <option value="rating">评分最高</option>
+          <option value="city">按城市排序</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="panelContent" class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3"></div>
+  </aside>
+
+  <!-- PLACE DETAIL DRAWER / BOTTOM SHEET -->
+  <div id="detailSheet" class="fixed z-[1000] left-3 right-3 bottom-20 lg:left-auto lg:right-5 lg:top-20 lg:bottom-5 lg:w-[400px] glass-panel rounded-[28px] flex flex-col overflow-hidden sheet-transition translate-y-[120%] lg:translate-y-0 lg:translate-x-[120%] opacity-0 pointer-events-none max-h-[74vh] lg:max-h-none"></div>
+
+  <!-- MOBILE FLOATING RIGHT MAP CONTROLS -->
+  <div id="mobileMapControls" class="lg:hidden fixed right-4 bottom-24 z-[800] flex flex-col items-center gap-2.5">
+    <button id="mapStyleBtnMobile" title="切换海外底图（Esri / Carto）" class="glass-panel w-11 h-11 rounded-full flex items-center justify-center text-ink active:scale-95 transition">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+    </button>
+    <button id="locateBtnMobile" title="回到海外足迹视图" class="glass-panel w-11 h-11 rounded-full flex items-center justify-center text-ink active:scale-95 transition">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg>
+    </button>
+    <button id="openAddBtnMobile" title="新增海外足迹" class="owner-only bg-ink text-white w-14 h-14 rounded-full shadow-2xl flex items-center justify-center active:scale-95 transition">
+      <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+    </button>
+  </div>
+
+  <!-- MOBILE FLOATING BOTTOM TAB BAR -->
+  <nav class="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-[950] glass-panel rounded-full px-2 py-1.5 flex items-center gap-1 shadow-xl">
+    <button data-tab="map" class="mobile-tab whitespace-nowrap shrink-0 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 transition">
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
+      <span>地图</span>
+    </button>
+    <button data-tab="list" class="mobile-tab whitespace-nowrap shrink-0 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 transition">
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+      <span>列表</span>
+    </button>
+    <button data-tab="profile" class="mobile-tab whitespace-nowrap shrink-0 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 transition">
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+      <span>我的</span>
+    </button>
+  </nav>
+
+  <!-- ADD NEW OVERSEAS FOOTPRINT MODAL -->
+  <div id="addModalOverlay" class="hidden fixed inset-0 z-[1300] bg-ink/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="addModalCard" class="bg-paper w-full sm:max-w-[448px] rounded-t-[30px] sm:rounded-[30px] max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-ink/10">
+      <div class="px-6 pt-5 pb-3.5 bg-white/85 backdrop-blur border-b border-ink/5 flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="font-serif text-lg font-semibold tracking-tight text-ink">新增海外足迹</h2>
+          <p class="text-[11px] text-stone mt-0.5">全球 POI 自动匹配 · WGS-84 原生坐标</p>
+        </div>
+        <button id="closeAddModalBtn" class="w-8 h-8 rounded-full bg-paper hover:bg-ink/5 flex items-center justify-center text-stone hover:text-ink transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="addPlaceForm" class="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-4">
+        <!-- Smart Overseas POI Search (Photon OSM Global) -->
+        <div class="bg-white rounded-2xl p-4 border border-ink/8 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+              <span class="w-2 h-2 rounded-full bg-terracotta"></span>
+              全球海外搜店
+            </span>
+            <button type="button" id="startMapPickBtn" class="text-[11px] font-medium text-terracotta hover:underline flex items-center gap-1">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> 地图点选
+            </button>
+          </div>
+          <div class="relative">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-stone absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="poiSearchInput" type="text" placeholder="输入海外店名、英文名或地标..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
+            <button type="button" id="poiSearchBtn" class="absolute right-1.5 top-1/2 -translate-y-1/2 bg-ink text-white text-[10px] font-medium px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 transition">匹配</button>
+          </div>
+          <div id="poiResults" class="hidden max-h-40 overflow-y-auto no-scrollbar divide-y divide-ink/5 rounded-xl border border-ink/8 bg-paper/70"></div>
+          <div class="flex items-center justify-between text-[11px] bg-paper/80 px-3 py-2 rounded-xl border border-ink/5">
+            <div class="min-w-0 pr-2">
+              <span class="text-emerald-700 font-semibold">● </span>
+              <span id="matchedLocSummary" class="text-ink font-medium truncate">海外（可搜店或地图点选）</span>
+            </div>
+            <button type="button" id="toggleManualLocBtn" class="shrink-0 text-[10px] text-stone hover:text-ink underline">微调</button>
+          </div>
+          <div id="manualLocBox" class="hidden pt-1 space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <input id="fCountry" type="text" placeholder="国家（如 日本）" value="" class="bg-paper border border-ink/8 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none" />
+              <input id="fCity" type="text" placeholder="城市（如 东京）" value="" class="bg-paper border border-ink/8 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none" />
+            </div>
+            <input id="fAddress" type="text" placeholder="街道或商圈地址" class="w-full bg-paper border border-ink/8 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none" />
+            <div class="flex items-center justify-between text-[10px] text-stone px-1">
+              <span>坐标 (WGS-84)</span>
+              <span id="fCoordDisplay" class="font-mono text-ink">35.6762, 139.6503</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Name -->
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">店铺 / 景点名称 *</label>
+          <input id="fName" required type="text" placeholder="搜店后自动带出，也可直接输入..." class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-3 text-sm text-ink placeholder:text-stone/50 focus:outline-none focus:ring-2 focus:ring-ink/20" />
+        </div>
+
+        <!-- Category -->
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">分类</label>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="fCategoryGroup">
+            <button type="button" data-cat="restaurant" class="f-cat-btn py-2.5 rounded-2xl text-xs font-medium border transition">🍴 餐厅</button>
+            <button type="button" data-cat="cafe" class="f-cat-btn py-2.5 rounded-2xl text-xs font-medium border transition">☕ 咖啡甜品</button>
+            <button type="button" data-cat="bar" class="f-cat-btn py-2.5 rounded-2xl text-xs font-medium border transition">🍸 酒吧</button>
+            <button type="button" data-cat="attraction" class="f-cat-btn py-2.5 rounded-2xl text-xs font-medium border transition">📸 景点</button>
+          </div>
+        </div>
+
+        <!-- Price Tier -->
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">人均 / 门票</label>
+          <div id="fPriceGroup" class="grid grid-cols-5 gap-1.5">
+            <button type="button" data-price="免费" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">免费</button>
+            <button type="button" data-price="¥50内" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">¥50内</button>
+            <button type="button" data-price="¥50-150" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">50-150</button>
+            <button type="button" data-price="¥150-300" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">150-300</button>
+            <button type="button" data-price="¥300+" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">¥300+</button>
+          </div>
+        </div>
+
+        <!-- 3-Star Ratings -->
+        <div class="bg-white rounded-2xl p-4 border border-ink/8 space-y-3">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-stone">综合评分（3星制）</div>
+          <div class="flex items-center justify-between">
+            <span id="fRatingLabel1" class="text-sm font-medium text-ink">出品</span>
+            <div id="fStars1" class="flex items-center gap-2"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span id="fRatingLabel2" class="text-sm font-medium text-ink">环境</span>
+            <div id="fStars2" class="flex items-center gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Preset Clickable Highlight Tags -->
+        <div class="bg-white rounded-2xl p-4 border border-ink/8 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-semibold uppercase tracking-wider text-stone">亮点标签（点击多选）</label>
+            <span id="selectedTagCount" class="text-[10px] text-stone">已选 0 个</span>
+          </div>
+          <div id="presetTagsGrid" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex gap-1.5 pt-1">
+            <input id="customTagInput" type="text" placeholder="+ 补充自定义标签（回车添加）" class="flex-1 bg-paper border border-ink/8 rounded-xl px-3 py-1.5 text-[11px] text-ink placeholder:text-stone/60 focus:outline-none" />
+            <button type="button" id="addCustomTagBtn" class="px-3 py-1.5 rounded-xl bg-paper hover:bg-ink hover:text-white text-[11px] font-medium text-ink border border-ink/8 transition">添加</button>
+          </div>
+        </div>
+
+        <!-- Review & Notes -->
+        <div class="space-y-3">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">我的心得</label>
+            <textarea id="fReview" rows="3" placeholder="写下这里打动你的味道、光影或氛围..." class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-3 text-xs text-ink placeholder:text-stone/50 focus:outline-none resize-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">备注 / 避坑提醒</label>
+            <input id="fNotes" type="text" placeholder="例如：需提前预约、周一店休、只收现金" class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-2.5 text-xs text-ink placeholder:text-stone/50 focus:outline-none" />
+          </div>
+        </div>
+      </form>
+
+      <div class="px-6 py-4 bg-white/90 border-t border-ink/5 shrink-0">
+        <button id="submitPlaceBtn" type="button" class="w-full bg-ink hover:bg-zinc-800 text-white rounded-full py-3.5 text-sm font-medium tracking-wide shadow-lg active:scale-[0.99] transition">
+          保存海外足迹
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RANDOM PICKER MODAL -->
+  <div id="randomModal" class="hidden fixed inset-0 z-[1350] bg-ink/45 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-paper w-full max-w-sm rounded-[28px] p-6 text-center shadow-2xl border border-ink/10 space-y-4">
+      <div class="w-12 h-12 rounded-full bg-terracotta/12 text-terracotta flex items-center justify-center mx-auto">
+        <i data-lucide="sparkles" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <p class="text-[11px] uppercase tracking-widest text-stone font-semibold">海外灵感抽签</p>
+        <h3 id="randomPickTitle" class="font-serif text-xl font-semibold text-ink mt-1">正在抽取...</h3>
+        <p id="randomPickSub" class="text-xs text-stone mt-1"></p>
+      </div>
+      <div class="flex items-center gap-2.5 pt-2">
+        <button id="randomAgainBtn" class="flex-1 py-2.5 rounded-full border border-ink/12 bg-white text-xs font-medium text-ink hover:bg-paper transition">再抽一次</button>
+        <button id="randomGoBtn" class="flex-1 py-2.5 rounded-full bg-ink text-white text-xs font-medium hover:bg-zinc-800 transition">去看看</button>
+      </div>
+      <button id="closeRandomBtn" class="text-xs text-stone hover:text-ink pt-1">关闭</button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-[1500] glass-dark text-white text-xs font-medium px-4 py-2.5 rounded-full opacity-0 pointer-events-none transition-all duration-300 -translate-y-2"></div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

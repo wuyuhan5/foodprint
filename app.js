@@ -1,5 +1,5 @@
 // =============================================================================
-// FoodPrint 2.0 · Production Frontend (GitHub Pages + Supabase + Dual-Source POI)
+// FoodPrint 2.1 · Dual-Entry Frontend (Domestic index.html + Overseas overseas.html)
 // =============================================================================
 const CFG = window.FOODPRINT_CONFIG || {};
 const HAS_SUPABASE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
@@ -7,6 +7,9 @@ const HAS_AMAP = Boolean(CFG.AMAP_WEB_KEY);
 const sb = HAS_SUPABASE && window.supabase
   ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
   : null;
+
+const REGION = document.body?.dataset?.region === 'overseas' ? 'overseas' : 'cn';
+const IS_OVERSEAS = REGION === 'overseas';
 
 const CATEGORIES = {
   all:        { label: '全部', emoji: '✦', color: '#18181B', softBg: '#F4F4F5', tint: '#F5F4F0' },
@@ -77,6 +80,7 @@ const DEMO_PLACES = [
 ];
 
 const state = {
+  allPlaces: [],
   places: [],
   user: null,
   isSaving: false,
@@ -86,30 +90,50 @@ const state = {
   searchQuery: '',
   sortBy: 'newest',
   selectedPlaceId: null,
-  mapStyle: 'amap',
+  overseasTileStyle: 'esri',
   pickingLocation: false,
   pendingDeleteId: null,
-  poiSource: HAS_AMAP ? 'cn' : 'global',
+  poiSource: IS_OVERSEAS ? 'global' : (HAS_AMAP ? 'cn' : 'global'),
   formCat: 'restaurant',
   formPrice: '¥50-150',
   formRating1: 3,
   formRating2: 3,
-  formLat: 22.53633,
-  formLng: 114.04898,
+  formLat: IS_OVERSEAS ? 35.6762 : 22.53633,
+  formLng: IS_OVERSEAS ? 139.6503 : 114.04898,
   formTags: []
 };
 
 function canEdit() {
-  // In Supabase mode: only authenticated owner can add/delete.
-  // In local demo mode (before config.js is filled): allow full local testing.
   return !HAS_SUPABASE || Boolean(state.user);
 }
 
 // =============================================================================
-// COORDINATE HELPERS (WGS-84 <-> GCJ-02)
+// COORDINATE & REGION HELPERS (WGS-84 <-> GCJ-02)
 // =============================================================================
 function isInChina(lat, lng) {
   return lng > 73.66 && lng < 135.05 && lat > 3.86 && lat < 53.55;
+}
+
+function isDomesticPlace(p) {
+  const country = String(p?.country || '').trim().toLowerCase();
+  if (country) {
+    if (
+      country === '中国' ||
+      country.startsWith('中国') ||
+      country === 'china' ||
+      country === 'cn' ||
+      country === 'prc' ||
+      ['香港', '澳门', '台湾', 'hong kong', 'macau', 'macao', 'taiwan'].includes(country)
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return isInChina(Number(p?.lat), Number(p?.lng));
+}
+
+function syncRegionPlaces() {
+  state.places = state.allPlaces.filter(p => (IS_OVERSEAS ? !isDomesticPlace(p) : isDomesticPlace(p)));
 }
 
 function deltaGcj(lat, lng) {
@@ -149,11 +173,15 @@ function gcj02ToWgs84(lat, lng) {
 }
 
 // =============================================================================
-// MAP INITIALIZATION
+// MAP INITIALIZATION (REGION-DEDICATED TILE LAYERS)
 // =============================================================================
+const initialCenter = IS_OVERSEAS
+  ? [35.6762, 139.6503]
+  : (window.innerWidth >= 1024 ? [22.538, 113.955] : [22.538, 114.015]);
+
 const map = L.map('map', {
-  center: window.innerWidth >= 1024 ? [22.538, 113.955] : [22.538, 114.015],
-  zoom: 12,
+  center: initialCenter,
+  zoom: IS_OVERSEAS ? 11 : 12,
   zoomControl: false,
   attributionControl: true
 });
@@ -161,14 +189,26 @@ const map = L.map('map', {
 const amapLayer = L.tileLayer(
   'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
   { maxZoom: 18, subdomains: '1234', className: 'amap-editorial-tiles', attribution: '&copy; 高德地图' }
-).addTo(map);
-const globalLayer = L.tileLayer(
-  'https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom: 18, attribution: 'Tiles &copy; Esri' }
 );
 
+const esriLayer = L.tileLayer(
+  'https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom: 18, className: 'overseas-editorial-tiles', attribution: 'Tiles &copy; Esri' }
+);
+
+const cartoLayer = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+  { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
+);
+
+if (IS_OVERSEAS) {
+  esriLayer.addTo(map);
+} else {
+  amapLayer.addTo(map);
+}
+
 function toDisplayLatLng(lat, lng) {
-  if (state.mapStyle === 'amap' && isInChina(lat, lng)) {
+  if (!IS_OVERSEAS && isInChina(lat, lng)) {
     const g = wgs84ToGcj02(lat, lng);
     return [g.lat, g.lng];
   }
@@ -179,7 +219,7 @@ const markersLayer = L.layerGroup().addTo(map);
 map.on('click', async (e) => {
   if (state.pickingLocation) {
     let lat = e.latlng.lat, lng = e.latlng.lng;
-    if (state.mapStyle === 'amap' && isInChina(lat, lng)) {
+    if (!IS_OVERSEAS && isInChina(lat, lng)) {
       const wgs = gcj02ToWgs84(lat, lng);
       lat = wgs.lat; lng = wgs.lng;
     }
@@ -198,7 +238,7 @@ map.on('click', async (e) => {
 
 async function reverseGeocode(lat, lng) {
   try {
-    if (isInChina(lat, lng) && HAS_AMAP) {
+    if (!IS_OVERSEAS && isInChina(lat, lng) && HAS_AMAP) {
       const gcj = wgs84ToGcj02(lat, lng);
       const res = await fetch(`https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(CFG.AMAP_WEB_KEY)}&location=${gcj.lng.toFixed(6)},${gcj.lat.toFixed(6)}`);
       if (res.ok) {
@@ -240,32 +280,39 @@ async function loadPlaces() {
       .order('created_at', { ascending: false });
     if (error) {
       showToast('读取云端数据失败：' + error.message);
-      state.places = [];
+      state.allPlaces = [];
+      syncRegionPlaces();
       renderAll();
       return;
     }
-    state.places = data || [];
+    state.allPlaces = data || [];
   } else {
     try {
       const raw = localStorage.getItem('foodprint_local_places');
-      state.places = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEMO_PLACES));
+      state.allPlaces = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEMO_PLACES));
     } catch (e) {
-      state.places = JSON.parse(JSON.stringify(DEMO_PLACES));
+      state.allPlaces = JSON.parse(JSON.stringify(DEMO_PLACES));
     }
   }
+  syncRegionPlaces();
   renderAll();
+  if (state.places.length > 0) {
+    flyToSelectedCity(false);
+  }
 }
 
 async function createPlace(payload) {
   if (sb) {
     const { data, error } = await sb.from('places').insert([payload]).select().single();
     if (error) throw error;
-    state.places.unshift(data);
+    state.allPlaces.unshift(data);
+    syncRegionPlaces();
     return data;
   } else {
     const localItem = { id: 'local_' + Date.now(), created_at: new Date().toISOString(), ...payload };
-    state.places.unshift(localItem);
-    try { localStorage.setItem('foodprint_local_places', JSON.stringify(state.places)); } catch (e) {}
+    state.allPlaces.unshift(localItem);
+    syncRegionPlaces();
+    try { localStorage.setItem('foodprint_local_places', JSON.stringify(state.allPlaces)); } catch (e) {}
     return localItem;
   }
 }
@@ -274,10 +321,12 @@ async function deletePlaceById(id) {
   if (sb) {
     const { error } = await sb.from('places').delete().eq('id', id);
     if (error) throw error;
-    state.places = state.places.filter(p => p.id !== id);
+    state.allPlaces = state.allPlaces.filter(p => p.id !== id);
+    syncRegionPlaces();
   } else {
-    state.places = state.places.filter(p => p.id !== id);
-    try { localStorage.setItem('foodprint_local_places', JSON.stringify(state.places)); } catch (e) {}
+    state.allPlaces = state.allPlaces.filter(p => p.id !== id);
+    syncRegionPlaces();
+    try { localStorage.setItem('foodprint_local_places', JSON.stringify(state.allPlaces)); } catch (e) {}
   }
 }
 
@@ -347,6 +396,16 @@ function syncOwnerControls() {
   });
 }
 
+function renderOtherRegionBadges() {
+  const otherCount = state.allPlaces.length - state.places.length;
+  ['otherRegionCountDesktop', 'otherRegionCountMobile'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = otherCount;
+    el.classList.toggle('hidden', otherCount <= 0);
+  });
+}
+
 function renderCategoryPills() {
   const container = document.getElementById('categoryPills');
   container.innerHTML = Object.entries(CATEGORIES).map(([key, meta]) => {
@@ -373,19 +432,21 @@ function renderCityDropdown() {
   const counts = {};
   const cityMeta = {};
   state.places.forEach(p => {
-    counts[p.city] = (counts[p.city] || 0) + 1;
-    if (!cityMeta[p.city]) cityMeta[p.city] = { country: p.country };
+    const cityKey = p.city || '未标注城市';
+    counts[cityKey] = (counts[cityKey] || 0) + 1;
+    if (!cityMeta[cityKey]) cityMeta[cityKey] = { country: p.country || (IS_OVERSEAS ? '海外' : '中国') };
   });
 
+  const allLabel = IS_OVERSEAS ? '海外全部' : '国内全部';
   document.getElementById('cityDropdownLabel').textContent =
-    state.selectedCity === 'all' ? `全部城市 (${state.places.length})` : `${state.selectedCity} (${counts[state.selectedCity] || 0})`;
+    state.selectedCity === 'all' ? `${allLabel} (${state.places.length})` : `${state.selectedCity} (${counts[state.selectedCity] || 0})`;
 
   const listEl = document.getElementById('cityDropdownList');
   let html = `
     <button data-city-pick="all" class="w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
       state.selectedCity === 'all' ? 'bg-ink text-white font-medium' : 'hover:bg-paper text-ink'
     }">
-      <span>🌍 全部城市</span>
+      <span>${IS_OVERSEAS ? '🌍 全部海外城市' : '📍 全部国内城市'}</span>
       <span class="opacity-70 font-mono text-[11px]">${state.places.length}</span>
     </button>
   `;
@@ -396,7 +457,7 @@ function renderCityDropdown() {
       <button data-city-pick="${escapeHTML(city)}" class="w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition ${
         active ? 'bg-ink text-white font-medium' : 'hover:bg-paper text-ink'
       }">
-        <span>${escapeHTML(cityMeta[city].country)} · <strong>${escapeHTML(city)}</strong></span>
+        <span>${IS_OVERSEAS ? `${escapeHTML(cityMeta[city].country)} · ` : ''}<strong>${escapeHTML(city)}</strong></span>
         <span class="opacity-70 font-mono text-[11px]">${counts[city]}</span>
       </button>
     `;
@@ -408,21 +469,27 @@ function renderCityDropdown() {
       state.selectedCity = btn.getAttribute('data-city-pick');
       document.getElementById('cityDropdownMenu').classList.add('hidden');
       renderAll();
-      flyToSelectedCity();
+      flyToSelectedCity(true);
     });
   });
 }
 
-function flyToSelectedCity() {
+function flyToSelectedCity(animate = true) {
   const filtered = getFilteredPlaces();
   if (filtered.length === 0) return;
   const padTL = window.innerWidth >= 1024 ? [410, 90] : [50, 90];
   const padBR = [60, 60];
   if (filtered.length === 1) {
-    map.flyTo(toDisplayLatLng(filtered[0].lat, filtered[0].lng), 14, { duration: 0.9 });
+    const target = toDisplayLatLng(filtered[0].lat, filtered[0].lng);
+    if (animate) map.flyTo(target, 14, { duration: 0.9 });
+    else map.setView(target, 14);
   } else {
     const bounds = L.latLngBounds(filtered.map(p => toDisplayLatLng(p.lat, p.lng)));
-    map.flyToBounds(bounds, { paddingTopLeft: padTL, paddingBottomRight: padBR, maxZoom: 13, duration: 0.9 });
+    if (animate) {
+      map.flyToBounds(bounds, { paddingTopLeft: padTL, paddingBottomRight: padBR, maxZoom: 13, duration: 0.9 });
+    } else {
+      map.fitBounds(bounds, { paddingTopLeft: padTL, paddingBottomRight: padBR, maxZoom: 13 });
+    }
   }
 }
 
@@ -502,8 +569,8 @@ function renderSidePanel() {
   if (list.length === 0) {
     contentEl.innerHTML = `
       <div class="py-16 text-center space-y-2.5">
-        <div class="text-3xl opacity-45">🗺️</div>
-        <p class="text-sm font-medium text-ink">当前筛选下还没有足迹</p>
+        <div class="text-3xl opacity-45">${IS_OVERSEAS ? '🌍' : '🗺️'}</div>
+        <p class="text-sm font-medium text-ink">当前筛选下还没有${IS_OVERSEAS ? '海外' : '国内'}足迹</p>
         <p class="text-xs text-stone">${canEdit() ? '点击「新增足迹」记录你的第一家好店' : '试试切换城市或分类筛选'}</p>
       </div>
     `;
@@ -554,6 +621,8 @@ function renderSidePanel() {
 }
 
 function renderProfileContent(container) {
+  const cnCount = state.allPlaces.filter(p => isDomesticPlace(p)).length;
+  const overseasCount = state.allPlaces.length - cnCount;
   const countries = new Set(state.places.map(p => p.country)).size;
   const cities = new Set(state.places.map(p => p.city)).size;
   const total = state.places.length;
@@ -564,12 +633,18 @@ function renderProfileContent(container) {
     count: state.places.filter(p => p.category === k).length
   }));
 
+  const otherHref = IS_OVERSEAS ? './index.html' : './overseas.html';
+  const otherTitle = IS_OVERSEAS ? '前往国内版地图' : '前往海外版地图';
+  const otherDesc = IS_OVERSEAS
+    ? `高德极简底图 · 共收录 ${cnCount} 处国内足迹`
+    : `全球原生 WGS-84 底图 · 共收录 ${overseasCount} 处海外足迹`;
+
   let authSection = '';
   if (!HAS_SUPABASE) {
     authSection = `
       <div class="bg-amber-50/80 rounded-[22px] p-4 border border-amber-900/10 space-y-1.5">
         <div class="text-xs font-semibold text-amber-950">本地演示模式</div>
-        <p class="text-[11px] text-amber-900/80 leading-relaxed">尚未在 <code class="font-mono bg-white/70 px-1 rounded">config.js</code> 中填入 Supabase 配置，当前数据仅保存在本机浏览器。按 README 填入配置后即可永久云端同步。</p>
+        <p class="text-[11px] text-amber-900/80 leading-relaxed">尚未在 <code class="font-mono bg-white/70 px-1 rounded">config.js</code> 中填入 Supabase 配置，当前数据仅保存在本机浏览器。</p>
       </div>
     `;
   } else if (state.user) {
@@ -580,7 +655,7 @@ function renderProfileContent(container) {
             <div class="text-xs font-semibold text-ink">已登录 · 管理模式</div>
             <div class="text-[11px] text-stone mt-0.5">${escapeHTML(state.user.email)}</div>
           </div>
-          <span class="text-[10px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">云端已连接</span>
+          <span class="text-[10px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">国内/海外共用</span>
         </div>
         <button id="logoutBtn" class="w-full py-2 rounded-xl bg-paper hover:bg-ink hover:text-white text-xs font-medium text-ink transition">退出登录（切回只读浏览）</button>
       </div>
@@ -590,7 +665,7 @@ function renderProfileContent(container) {
       <div class="bg-white rounded-[22px] p-4 border border-ink/6 space-y-3">
         <div>
           <div class="text-xs font-semibold text-ink">馆主登录（开启录入权限）</div>
-          <p class="text-[11px] text-stone mt-0.5">访客可直接浏览全部足迹；登录后即可新增或删除地点。</p>
+          <p class="text-[11px] text-stone mt-0.5">一次登录，国内版与海外版共用管理权限。</p>
         </div>
         <form id="loginForm" class="space-y-2">
           <input id="loginEmail" type="email" required placeholder="Supabase 账号邮箱" class="w-full bg-paper border border-ink/10 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none" />
@@ -606,23 +681,36 @@ function renderProfileContent(container) {
       <div class="bg-ink text-white rounded-[24px] p-5 space-y-4 shadow-lg">
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-[10px] uppercase tracking-[0.22em] text-white/55">PERSONAL ATLAS</p>
-            <h3 class="font-serif text-xl font-semibold mt-0.5">我的全球足迹档案</h3>
+            <p class="text-[10px] uppercase tracking-[0.22em] text-white/55">${IS_OVERSEAS ? 'OVERSEAS ATLAS' : 'DOMESTIC ATLAS'}</p>
+            <h3 class="font-serif text-xl font-semibold mt-0.5">${IS_OVERSEAS ? '我的海外足迹档案' : '我的国内足迹档案'}</h3>
           </div>
-          <span class="text-2xl opacity-90">🐾</span>
+          <span class="text-2xl opacity-90">${IS_OVERSEAS ? '🌍' : '🐾'}</span>
         </div>
-        <div class="grid grid-cols-4 gap-2 pt-2 border-t border-white/10">
-          <div><div class="font-serif text-2xl font-semibold">${countries}</div><div class="text-[10px] text-white/60">国家</div></div>
+        <div class="grid ${IS_OVERSEAS ? 'grid-cols-4' : 'grid-cols-3'} gap-2 pt-2 border-t border-white/10">
+          ${IS_OVERSEAS ? `<div><div class="font-serif text-2xl font-semibold">${countries}</div><div class="text-[10px] text-white/60">国家</div></div>` : ''}
           <div><div class="font-serif text-2xl font-semibold">${cities}</div><div class="text-[10px] text-white/60">城市</div></div>
-          <div><div class="font-serif text-2xl font-semibold">${total}</div><div class="text-[10px] text-white/60">总收录</div></div>
+          <div><div class="font-serif text-2xl font-semibold">${total}</div><div class="text-[10px] text-white/60">本版收录</div></div>
           <div><div class="font-serif text-2xl font-semibold text-gold">${topRated}</div><div class="text-[10px] text-white/60">双三星</div></div>
         </div>
       </div>
 
+      <a href="${otherHref}" class="block bg-white hover:bg-paper/70 rounded-[22px] p-4 border border-ink/8 transition group">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <span>${IS_OVERSEAS ? '🗺️' : '🌍'}</span>
+              <span>${otherTitle}</span>
+            </div>
+            <p class="text-[11px] text-stone mt-0.5">${otherDesc}</p>
+          </div>
+          <i data-lucide="arrow-up-right" class="w-4 h-4 text-stone group-hover:text-terracotta transition shrink-0"></i>
+        </div>
+      </a>
+
       ${authSection}
 
       <div class="bg-white rounded-[22px] p-4 border border-ink/6 space-y-3">
-        <div class="text-xs font-semibold text-ink">四大分类分布</div>
+        <div class="text-xs font-semibold text-ink">四大分类分布（${IS_OVERSEAS ? '海外' : '国内'}）</div>
         <div class="grid grid-cols-2 gap-2.5">
           ${catCounts.map(c => `
             <div class="rounded-2xl p-3 flex items-center justify-between" style="background:${c.softBg};">
@@ -637,7 +725,10 @@ function renderProfileContent(container) {
       </div>
 
       <div class="bg-white rounded-[22px] p-4 border border-ink/6 space-y-2.5">
-        <div class="text-xs font-semibold text-ink">数据备份</div>
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-semibold text-ink">全量数据备份</div>
+          <span class="text-[10px] text-stone">共 ${state.allPlaces.length} 处（国内 + 海外）</span>
+        </div>
         <button id="exportJsonBtn" class="w-full py-2.5 px-3 rounded-xl bg-paper hover:bg-ink hover:text-white text-ink text-xs font-medium transition flex items-center justify-center gap-1.5">
           <i data-lucide="download" class="w-3.5 h-3.5"></i> 导出全部足迹 JSON 备份
         </button>
@@ -673,14 +764,14 @@ function renderProfileContent(container) {
   }
 
   document.getElementById('exportJsonBtn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(state.places, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(state.allPlaces, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `foodprint-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出 JSON 备份文件');
+    showToast('已导出全量 JSON 备份文件');
   });
 }
 
@@ -704,7 +795,7 @@ function renderDetailSheet(p) {
   const sheet = document.getElementById('detailSheet');
   const cat = CATEGORIES[p.category] || CATEGORIES.restaurant;
   const [l1, l2] = getRatingLabels(p.category);
-  const inCN = isInChina(p.lat, p.lng);
+  const inCN = !IS_OVERSEAS && isInChina(p.lat, p.lng);
   const gcj = wgs84ToGcj02(p.lat, p.lng);
   const navUrl = inCN
     ? `https://uri.amap.com/marker?position=${gcj.lng.toFixed(6)},${gcj.lat.toFixed(6)}&name=${encodeURIComponent(p.name)}`
@@ -816,11 +907,11 @@ function closeDetailSheet() {
 }
 
 // =============================================================================
-// ADD MODAL + DUAL-SOURCE POI SEARCH (GAODE CHINA + PHOTON GLOBAL)
+// ADD MODAL + REGION-SPECIFIC POI SEARCH (GAODE CHINA / PHOTON OVERSEAS)
 // =============================================================================
 function updateMatchedSummary() {
-  const c = document.getElementById('fCountry').value.trim() || '中国';
-  const city = document.getElementById('fCity').value.trim() || '深圳';
+  const c = document.getElementById('fCountry').value.trim() || (IS_OVERSEAS ? '海外' : '中国');
+  const city = document.getElementById('fCity').value.trim() || (IS_OVERSEAS ? '待匹配城市' : '深圳');
   const addr = document.getElementById('fAddress').value.trim();
   document.getElementById('matchedLocSummary').textContent = addr
     ? `${c} · ${city} · ${addr}`
@@ -830,8 +921,13 @@ function updateMatchedSummary() {
 function openAddModal() {
   const center = map.getCenter();
   if (!state.pickingLocation) {
-    state.formLat = Number(center.lat.toFixed(5));
-    state.formLng = Number(center.lng.toFixed(5));
+    let lat = center.lat, lng = center.lng;
+    if (!IS_OVERSEAS && isInChina(lat, lng)) {
+      const wgs = gcj02ToWgs84(lat, lng);
+      lat = wgs.lat; lng = wgs.lng;
+    }
+    state.formLat = Number(lat.toFixed(5));
+    state.formLng = Number(lng.toFixed(5));
   }
   document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
   if (state.selectedCity !== 'all') document.getElementById('fCity').value = state.selectedCity;
@@ -870,8 +966,7 @@ async function runPoiSearch() {
   let results = [];
 
   try {
-    if (state.poiSource === 'cn' && HAS_AMAP) {
-      // Gaode Map Web Service POI Search (auto-converts GCJ-02 -> WGS-84)
+    if (!IS_OVERSEAS && HAS_AMAP) {
       const cityHint = state.selectedCity !== 'all' ? `&city=${encodeURIComponent(state.selectedCity)}` : '';
       const url = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(CFG.AMAP_WEB_KEY)}&keywords=${encodeURIComponent(q)}${cityHint}&offset=6`;
       const res = await fetch(url);
@@ -892,7 +987,6 @@ async function runPoiSearch() {
         });
       }
     } else {
-      // Global OpenStreetMap Photon Search (Free, zero API key, works worldwide)
       const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
       if (res.ok) {
         const data = await res.json();
@@ -913,9 +1007,9 @@ async function runPoiSearch() {
   } catch (e) {}
 
   if (results.length === 0) {
-    const tip = (state.poiSource === 'cn' && !HAS_AMAP)
-      ? '尚未配置高德 Key，已自动使用全球源或请点击上方「地图点选」。'
-      : '未找到精确结果，可切换国内外搜店源或点击上方「地图点选」。';
+    const tip = (!IS_OVERSEAS && !HAS_AMAP)
+      ? '尚未配置高德 Key，请点击上方「地图点选」。'
+      : '未找到精确结果，可尝试英文名或点击上方「地图点选」。';
     box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone">${tip}</div>`;
     return;
   }
@@ -948,13 +1042,6 @@ async function runPoiSearch() {
 }
 
 function syncAddFormUI() {
-  document.querySelectorAll('.poi-src-btn').forEach(btn => {
-    const active = btn.getAttribute('data-poi-source') === state.poiSource;
-    btn.classList.toggle('bg-ink', active);
-    btn.classList.toggle('text-white', active);
-    btn.classList.toggle('text-stone', !active);
-  });
-
   document.querySelectorAll('.f-cat-btn').forEach(btn => {
     const active = btn.getAttribute('data-cat') === state.formCat;
     btn.classList.toggle('bg-ink', active);
@@ -1050,8 +1137,8 @@ async function handleAddSubmit() {
     const payload = {
       name,
       category: state.formCat,
-      country: document.getElementById('fCountry').value.trim() || '中国',
-      city: document.getElementById('fCity').value.trim() || '深圳',
+      country: document.getElementById('fCountry').value.trim() || (IS_OVERSEAS ? '海外' : '中国'),
+      city: document.getElementById('fCity').value.trim() || (IS_OVERSEAS ? '未标注' : '深圳'),
       address: document.getElementById('fAddress').value.trim(),
       lat: state.formLat,
       lng: state.formLng,
@@ -1072,18 +1159,24 @@ async function handleAddSubmit() {
     state.selectedCity = 'all';
     state.selectedCategory = 'all';
     renderAll();
-    selectPlace(created.id, true);
-    showToast(`已保存「${created.name}」`);
+
+    const belongsHere = IS_OVERSEAS ? !isDomesticPlace(created) : isDomesticPlace(created);
+    if (belongsHere) {
+      selectPlace(created.id, true);
+      showToast(`已保存「${created.name}」`);
+    } else {
+      showToast(`已保存「${created.name}」，已归入${IS_OVERSEAS ? '国内版' : '海外版'}`);
+    }
   } catch (err) {
     showToast('保存失败：' + err.message);
   } finally {
     state.isSaving = false;
-    btn.textContent = '保存足迹';
+    btn.textContent = IS_OVERSEAS ? '保存海外足迹' : '保存足迹';
   }
 }
 
 // =============================================================================
-// RANDOMIZER & GLOBAL EVENTS
+// RANDOMIZER, OVERSEAS TILE SWITCH & GLOBAL EVENTS
 // =============================================================================
 let currentRandomPlace = null;
 function openRandomPicker() {
@@ -1111,25 +1204,27 @@ function runRandomShuffle(pool) {
   }, 65);
 }
 
-function toggleMapStyle() {
-  if (state.mapStyle === 'amap') {
-    map.removeLayer(amapLayer);
-    globalLayer.addTo(map);
-    state.mapStyle = 'global';
-    document.getElementById('mapStyleLabelDesktop').textContent = '海外全球';
-    showToast('已切换为海外全球底图');
+function toggleOverseasMapStyle() {
+  if (!IS_OVERSEAS) return;
+  const labelEl = document.getElementById('mapStyleLabelDesktop');
+  if (state.overseasTileStyle === 'esri') {
+    map.removeLayer(esriLayer);
+    cartoLayer.addTo(map);
+    state.overseasTileStyle = 'carto';
+    if (labelEl) labelEl.textContent = 'Carto 极简';
+    showToast('已切换为 Carto 极简底图');
   } else {
-    map.removeLayer(globalLayer);
-    amapLayer.addTo(map);
-    state.mapStyle = 'amap';
-    document.getElementById('mapStyleLabelDesktop').textContent = '高德极简';
-    showToast('已切换为高德清爽极简底图');
+    map.removeLayer(cartoLayer);
+    esriLayer.addTo(map);
+    state.overseasTileStyle = 'esri';
+    if (labelEl) labelEl.textContent = 'Esri 全球';
+    showToast('已切换为 Esri 全球底图');
   }
-  renderMarkers();
 }
 
 function renderAll() {
   syncOwnerControls();
+  renderOtherRegionBadges();
   renderCategoryPills();
   renderCityDropdown();
   renderMarkers();
@@ -1173,24 +1268,21 @@ document.getElementById('sortSelect').addEventListener('change', (e) => {
   renderSidePanel();
 });
 
-document.getElementById('mapStyleBtnDesktop').addEventListener('click', toggleMapStyle);
-document.getElementById('mapStyleBtnMobile').addEventListener('click', toggleMapStyle);
-document.getElementById('locateBtnMobile').addEventListener('click', () => { flyToSelectedCity(); showToast('已定位至当前足迹范围'); });
+const mapStyleBtnDesktop = document.getElementById('mapStyleBtnDesktop');
+const mapStyleBtnMobile = document.getElementById('mapStyleBtnMobile');
+if (mapStyleBtnDesktop) mapStyleBtnDesktop.addEventListener('click', toggleOverseasMapStyle);
+if (mapStyleBtnMobile) mapStyleBtnMobile.addEventListener('click', toggleOverseasMapStyle);
+
+document.getElementById('locateBtnMobile').addEventListener('click', () => {
+  flyToSelectedCity(true);
+  showToast('已定位至当前足迹范围');
+});
 
 document.getElementById('openAddBtnDesktop').addEventListener('click', openAddModal);
 document.getElementById('openAddBtnMobile').addEventListener('click', openAddModal);
 document.getElementById('closeAddModalBtn').addEventListener('click', closeAddModal);
 document.getElementById('addModalOverlay').addEventListener('click', (e) => { if (e.target.id === 'addModalOverlay') closeAddModal(); });
 
-document.querySelectorAll('.poi-src-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    state.poiSource = btn.getAttribute('data-poi-source');
-    if (state.poiSource === 'cn' && !HAS_AMAP) {
-      showToast('提示：在 config.js 填入高德 Key 后即可启用国内搜店');
-    }
-    syncAddFormUI();
-  });
-});
 document.querySelectorAll('.f-cat-btn').forEach(btn => {
   btn.addEventListener('click', () => { state.formCat = btn.getAttribute('data-cat'); syncAddFormUI(); });
 });

@@ -118,3 +118,8 @@ html, body {
 .amap-editorial-tiles {
   filter: saturate(0.28) brightness(1.03) contrast(0.95);
 }
+
+/* Subtle warm-toned filter for Overseas Esri street tiles */
+.overseas-editorial-tiles {
+  filter: saturate(0.55) brightness(1.02) contrast(0.96);
+}

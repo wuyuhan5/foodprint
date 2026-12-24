@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="FoodPrint" />
-  <title>FoodPrint · 私人全球美食与灵感地图</title>
+  <title>FoodPrint · 私人美食与灵感地图</title>
   <link rel="manifest" href="./manifest.json" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
@@ -37,9 +37,9 @@
     };
   </script>
 </head>
-<body>
+<body data-region="cn">
 
-  <!-- FULLSCREEN INTERACTIVE MAP -->
+  <!-- FULLSCREEN INTERACTIVE MAP (DOMESTIC AMAP) -->
   <div id="map"></div>
 
   <!-- PICKING LOCATION BANNER -->
@@ -55,30 +55,37 @@
   <!-- TOP FLOATING BAR -->
   <header class="fixed top-4 left-4 right-4 z-[900] pointer-events-none flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
     <!-- Left: Brand + City Switcher -->
-    <div class="flex items-center gap-2 pointer-events-auto">
-      <div class="glass-panel rounded-full px-4 py-2 flex items-center gap-2.5">
-        <span class="font-serif text-lg font-semibold tracking-tight text-ink flex items-center gap-1.5">
+    <div class="flex items-center justify-between lg:justify-start gap-2 pointer-events-auto">
+      <div class="glass-panel rounded-full px-4 py-2 flex items-center gap-2.5 min-w-0">
+        <span class="font-serif text-lg font-semibold tracking-tight text-ink flex items-center gap-1.5 shrink-0">
           FoodPrint
           <span class="text-xs opacity-70">🐾</span>
         </span>
-        <span class="h-4 w-px bg-ink/10"></span>
-        <div class="relative">
-          <button id="cityDropdownBtn" class="flex items-center gap-1.5 text-xs font-medium text-ink hover:text-terracotta transition py-0.5">
-            <i data-lucide="globe-2" class="w-3.5 h-3.5 text-stone"></i>
-            <span id="cityDropdownLabel">全部城市</span>
-            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-stone"></i>
+        <span class="h-4 w-px bg-ink/10 shrink-0"></span>
+        <div class="relative min-w-0">
+          <button id="cityDropdownBtn" class="flex items-center gap-1.5 text-xs font-medium text-ink hover:text-terracotta transition py-0.5 max-w-[130px] sm:max-w-none">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-stone shrink-0"></i>
+            <span id="cityDropdownLabel" class="truncate">国内全部</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-stone shrink-0"></i>
           </button>
           <div id="cityDropdownMenu" class="hidden absolute left-0 top-10 w-56 glass-panel rounded-2xl p-1.5 z-[1100] origin-top-left">
-            <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-stone">快速飞往城市</div>
+            <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-stone">快速飞往国内城市</div>
             <div id="cityDropdownList" class="flex flex-col gap-0.5 max-h-64 overflow-y-auto no-scrollbar"></div>
           </div>
         </div>
       </div>
 
-      <!-- Mobile Random Button -->
-      <button id="randomBtnTop" title="今天去哪？随机抽签" class="lg:hidden glass-panel rounded-full w-10 h-10 flex items-center justify-center text-ink hover:bg-white transition active:scale-95 shrink-0">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>
-      </button>
+      <!-- Mobile Quick Actions: Overseas Entry + Random Button -->
+      <div class="lg:hidden flex items-center gap-1.5 shrink-0">
+        <a href="./overseas.html" id="regionSwitchMobile" title="前往海外版独立地图" class="glass-panel rounded-full px-3 h-10 flex items-center gap-1.5 text-xs font-medium text-ink hover:bg-white transition active:scale-95 shrink-0">
+          <i data-lucide="globe-2" class="w-3.5 h-3.5 text-terracotta"></i>
+          <span>海外版</span>
+          <span id="otherRegionCountMobile" class="hidden text-[10px] font-mono bg-ink/8 text-ink/75 px-1.5 py-0.5 rounded-full">0</span>
+        </a>
+        <button id="randomBtnTop" title="今天去哪？随机抽签" class="glass-panel rounded-full w-10 h-10 flex items-center justify-center text-ink hover:bg-white transition active:scale-95 shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>
+        </button>
+      </div>
     </div>
 
     <!-- Center: 4-Category Filter Pills -->
@@ -86,12 +93,14 @@
       <div id="categoryPills" class="flex items-center gap-1.5"></div>
     </div>
 
-    <!-- Right (Desktop): Map Style + Random + Add CTA -->
+    <!-- Right (Desktop): Overseas Portal + Random + Add CTA -->
     <div class="hidden lg:flex items-center gap-2 pointer-events-auto">
-      <button id="mapStyleBtnDesktop" title="切换地图底图风格" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5">
-        <i data-lucide="layers" class="w-3.5 h-3.5 text-stone"></i>
-        <span id="mapStyleLabelDesktop">高德极简</span>
-      </button>
+      <a href="./overseas.html" id="regionSwitchDesktop" title="独立进入海外全球地图" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5 active:scale-95">
+        <i data-lucide="globe-2" class="w-3.5 h-3.5 text-terracotta"></i>
+        <span>海外版</span>
+        <span id="otherRegionCountDesktop" class="hidden text-[10px] font-mono bg-ink/8 text-ink/75 px-1.5 py-0.5 rounded-full">0</span>
+        <i data-lucide="arrow-up-right" class="w-3 h-3 text-stone"></i>
+      </a>
       <button id="randomBtnDesktop" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5 active:scale-95">
         <i data-lucide="dices" class="w-3.5 h-3.5 text-terracotta"></i>
         <span>随缘抽签</span>
@@ -123,13 +132,13 @@
     <div id="searchBarWrap" class="px-4 pt-3.5 pb-2.5 border-b border-ink/5 shrink-0 space-y-2.5">
       <div class="relative">
         <i data-lucide="search" class="w-4 h-4 text-stone absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-        <input id="searchInput" type="text" placeholder="搜索店名、标签、心得或城市..." class="w-full bg-paper/90 border border-ink/8 rounded-2xl pl-10 pr-9 py-2.5 text-xs text-ink placeholder:text-stone/70 focus:outline-none focus:ring-2 focus:ring-ink/15 transition" />
+        <input id="searchInput" type="text" placeholder="搜索国内店名、标签、心得或城市..." class="w-full bg-paper/90 border border-ink/8 rounded-2xl pl-10 pr-9 py-2.5 text-xs text-ink placeholder:text-stone/70 focus:outline-none focus:ring-2 focus:ring-ink/15 transition" />
         <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-stone hover:text-ink">
           <i data-lucide="x" class="w-3.5 h-3.5"></i>
         </button>
       </div>
       <div class="flex items-center justify-between text-[11px]">
-        <div class="text-stone font-medium">共收录 <span id="resultCount" class="text-ink font-semibold font-serif text-xs">0</span> 处亲测足迹</div>
+        <div class="text-stone font-medium">国内收录 <span id="resultCount" class="text-ink font-semibold font-serif text-xs">0</span> 处亲测足迹</div>
         <select id="sortSelect" class="bg-transparent text-stone hover:text-ink font-medium focus:outline-none cursor-pointer">
           <option value="newest">最新收录</option>
           <option value="rating">评分最高</option>
@@ -146,9 +155,6 @@
 
   <!-- MOBILE FLOATING RIGHT MAP CONTROLS -->
   <div id="mobileMapControls" class="lg:hidden fixed right-4 bottom-24 z-[800] flex flex-col items-center gap-2.5">
-    <button id="mapStyleBtnMobile" title="切换底图" class="glass-panel w-11 h-11 rounded-full flex items-center justify-center text-ink active:scale-95 transition">
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-    </button>
     <button id="locateBtnMobile" title="回到当前城市视图" class="glass-panel w-11 h-11 rounded-full flex items-center justify-center text-ink active:scale-95 transition">
       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg>
     </button>
@@ -178,8 +184,8 @@
     <div id="addModalCard" class="bg-paper w-full sm:max-w-[448px] rounded-t-[30px] sm:rounded-[30px] max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-ink/10">
       <div class="px-6 pt-5 pb-3.5 bg-white/85 backdrop-blur border-b border-ink/5 flex items-center justify-between shrink-0">
         <div>
-          <h2 class="font-serif text-lg font-semibold tracking-tight text-ink">新增足迹</h2>
-          <p class="text-[11px] text-stone mt-0.5">记录你亲测喜欢的角落</p>
+          <h2 class="font-serif text-lg font-semibold tracking-tight text-ink">新增国内足迹</h2>
+          <p class="text-[11px] text-stone mt-0.5">高德自动匹配国内位置与精准纠偏</p>
         </div>
         <button id="closeAddModalBtn" class="w-8 h-8 rounded-full bg-paper hover:bg-ink/5 flex items-center justify-center text-stone hover:text-ink transition">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -187,20 +193,20 @@
       </div>
 
       <form id="addPlaceForm" class="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-4">
-        <!-- Smart Dual-Source POI Search (Gaode China + Photon Global) -->
+        <!-- Smart Domestic POI Search (Gaode China) -->
         <div class="bg-white rounded-2xl p-4 border border-ink/8 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center bg-paper p-0.5 rounded-full border border-ink/8">
-              <button type="button" data-poi-source="cn" class="poi-src-btn px-2.5 py-1 rounded-full text-[10px] font-medium transition">国内·高德</button>
-              <button type="button" data-poi-source="global" class="poi-src-btn px-2.5 py-1 rounded-full text-[10px] font-medium transition">海外·全球</button>
-            </div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+              <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+              高德国内搜店
+            </span>
             <button type="button" id="startMapPickBtn" class="text-[11px] font-medium text-terracotta hover:underline flex items-center gap-1">
               <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> 地图点选
             </button>
           </div>
           <div class="relative">
             <i data-lucide="search" class="w-3.5 h-3.5 text-stone absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input id="poiSearchInput" type="text" placeholder="输入店名或地标自动匹配位置..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
+            <input id="poiSearchInput" type="text" placeholder="输入国内店名或地标自动匹配位置..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
             <button type="button" id="poiSearchBtn" class="absolute right-1.5 top-1/2 -translate-y-1/2 bg-ink text-white text-[10px] font-medium px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 transition">匹配</button>
           </div>
           <div id="poiResults" class="hidden max-h-40 overflow-y-auto no-scrollbar divide-y divide-ink/5 rounded-xl border border-ink/8 bg-paper/70"></div>
