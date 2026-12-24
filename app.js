@@ -1,5 +1,5 @@
 // =============================================================================
-// FoodPrint 2.1 · Dual-Entry Frontend (Domestic index.html + Overseas overseas.html)
+// FoodPrint 2.2 · Dual-Entry Frontend + Full Edit Support + Long-Name Wrapping
 // =============================================================================
 const CFG = window.FOODPRINT_CONFIG || {};
 const HAS_SUPABASE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
@@ -84,6 +84,7 @@ const state = {
   places: [],
   user: null,
   isSaving: false,
+  editingPlaceId: null,
   activeTab: 'map',
   selectedCity: 'all',
   selectedCategory: 'all',
@@ -317,6 +318,28 @@ async function createPlace(payload) {
   }
 }
 
+async function updatePlaceById(id, payload) {
+  if (sb) {
+    const { data, error } = await sb.from('places').update(payload).eq('id', id).select().single();
+    if (error) throw error;
+    state.allPlaces = state.allPlaces.map(p => (p.id === id ? data : p));
+    syncRegionPlaces();
+    return data;
+  } else {
+    let updated = null;
+    state.allPlaces = state.allPlaces.map(p => {
+      if (p.id === id) {
+        updated = { ...p, ...payload };
+        return updated;
+      }
+      return p;
+    });
+    syncRegionPlaces();
+    try { localStorage.setItem('foodprint_local_places', JSON.stringify(state.allPlaces)); } catch (e) {}
+    return updated;
+  }
+}
+
 async function deletePlaceById(id) {
   if (sb) {
     const { error } = await sb.from('places').delete().eq('id', id);
@@ -357,6 +380,13 @@ function getFilteredPlaces() {
 
 function getRatingLabels(cat) {
   return cat === 'attraction' ? ['体验', '氛围'] : ['出品', '环境'];
+}
+
+function getDetailTitleSizeClass(name) {
+  const len = String(name || '').length;
+  if (len > 22) return 'text-lg leading-snug';
+  if (len > 14) return 'text-xl leading-snug';
+  return 'text-2xl leading-snug';
 }
 
 function renderStarsHTML(count, max = 3) {
@@ -437,7 +467,7 @@ function renderCityDropdown() {
     if (!cityMeta[cityKey]) cityMeta[cityKey] = { country: p.country || (IS_OVERSEAS ? '海外' : '中国') };
   });
 
-  const allLabel = IS_OVERSEAS ? '海外全部' : '国内全部';
+  const allLabel = IS_OVERSEAS ? '海外' : '国内';
   document.getElementById('cityDropdownLabel').textContent =
     state.selectedCity === 'all' ? `${allLabel} (${state.places.length})` : `${state.selectedCity} (${counts[state.selectedCity] || 0})`;
 
@@ -503,7 +533,7 @@ function renderMarkers() {
         <div class="fp-pin ${isSelected ? 'is-selected' : ''}" style="background:${cat.color};">
           <span class="fp-pin-inner">${cat.emoji}</span>
         </div>
-        <div class="fp-pin-label">${escapeHTML(p.name.length > 9 ? p.name.slice(0, 9) + '…' : p.name)}</div>
+        <div class="fp-pin-label">${escapeHTML(p.name.length > 10 ? p.name.slice(0, 10) + '…' : p.name)}</div>
       </div>
     `;
     const marker = L.marker(toDisplayLatLng(p.lat, p.lng), {
@@ -587,14 +617,14 @@ function renderSidePanel() {
       }">
         <span class="absolute left-0 top-3.5 bottom-3.5 w-[3.5px] rounded-r-full" style="background:${cat.color};"></span>
         <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full" style="background:${cat.softBg}; color:${cat.color};">
+          <span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0" style="background:${cat.softBg}; color:${cat.color};">
             <span>${cat.emoji}</span>
             <span>${cat.label}</span>
           </span>
-          <span class="text-[10px] text-stone tracking-wide">${escapeHTML(p.country)} · ${escapeHTML(p.city)} · ${escapeHTML(p.price)}</span>
+          <span class="text-[10px] text-stone tracking-wide truncate">${escapeHTML(p.country)} · ${escapeHTML(p.city)} · ${escapeHTML(p.price)}</span>
         </div>
-        <h3 class="font-serif text-[15px] font-semibold text-ink tracking-tight mt-2 group-hover:text-terracotta transition leading-snug">${escapeHTML(p.name)}</h3>
-        <p class="text-xs text-stone/95 line-clamp-2 mt-1 leading-relaxed">${escapeHTML(p.review || p.address)}</p>
+        <h3 class="font-serif text-[15px] font-semibold text-ink tracking-tight mt-2 group-hover:text-terracotta transition leading-snug break-words [overflow-wrap:anywhere] line-clamp-2">${escapeHTML(p.name)}</h3>
+        <p class="text-xs text-stone/95 line-clamp-2 mt-1 leading-relaxed break-words">${escapeHTML(p.review || p.address)}</p>
         ${p.tags && p.tags.length ? `
           <div class="flex flex-wrap gap-1.5 mt-2.5">
             ${p.tags.slice(0, 3).map(t => `<span class="text-[10px] text-ink/70 bg-paper px-2 py-0.5 rounded-md border border-ink/5">${escapeHTML(t)}</span>`).join('')}
@@ -664,7 +694,7 @@ function renderProfileContent(container) {
     authSection = `
       <div class="bg-white rounded-[22px] p-4 border border-ink/6 space-y-3">
         <div>
-          <div class="text-xs font-semibold text-ink">馆主登录（开启录入权限）</div>
+          <div class="text-xs font-semibold text-ink">馆主登录（开启录入与编辑权限）</div>
           <p class="text-[11px] text-stone mt-0.5">一次登录，国内版与海外版共用管理权限。</p>
         </div>
         <form id="loginForm" class="space-y-2">
@@ -801,21 +831,30 @@ function renderDetailSheet(p) {
     ? `https://uri.amap.com/marker?position=${gcj.lng.toFixed(6)},${gcj.lat.toFixed(6)}&name=${encodeURIComponent(p.name)}`
     : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
   const navLabel = inCN ? '高德地图导航（已自动纠偏）' : 'Google Maps 导航';
+  const titleSizeClass = getDetailTitleSizeClass(p.name);
 
   sheet.innerHTML = `
     <div class="relative px-6 pt-6 pb-5 border-b border-ink/6 shrink-0" style="background: linear-gradient(180deg, ${cat.tint} 0%, #FFFFFF 100%);">
-      <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center justify-between gap-3">
         <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1 rounded-full bg-white shadow-sm border border-ink/6" style="color:${cat.color};">
           <span>${cat.emoji}</span>
           <span>${cat.label}</span>
         </span>
-        <button id="closeDetailBtn" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink/8 text-stone hover:text-ink flex items-center justify-center transition">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          ${canEdit() ? `
+            <button id="editPlaceBtn" class="h-8 px-3 rounded-full bg-white/85 hover:bg-white border border-ink/8 text-xs font-medium text-ink hover:text-terracotta flex items-center gap-1 transition">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              <span>编辑</span>
+            </button>
+          ` : ''}
+          <button id="closeDetailBtn" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-ink/8 text-stone hover:text-ink flex items-center justify-center transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
       </div>
-      <div class="mt-4 space-y-1.5">
+      <div class="mt-4 space-y-1.5 min-w-0">
         <p class="text-[11px] font-medium tracking-wider uppercase text-stone">${escapeHTML(p.country)} · ${escapeHTML(p.city)} · ${escapeHTML(p.price)}</p>
-        <h2 class="font-serif text-2xl font-semibold text-ink tracking-tight leading-snug">${escapeHTML(p.name)}</h2>
+        <h2 class="font-serif ${titleSizeClass} font-semibold text-ink tracking-tight break-words [overflow-wrap:anywhere]">${escapeHTML(p.name)}</h2>
       </div>
       <div class="grid grid-cols-2 gap-2.5 mt-4">
         <div class="bg-white/90 rounded-2xl px-3.5 py-2.5 border border-ink/6 flex items-center justify-between">
@@ -832,7 +871,7 @@ function renderDetailSheet(p) {
     <div class="flex-1 overflow-y-auto no-scrollbar p-6 space-y-5 bg-white/60">
       <div class="flex items-center justify-between gap-3 bg-paper rounded-2xl p-3.5 border border-ink/6">
         <div class="min-w-0">
-          <div class="text-xs font-medium text-ink truncate">${escapeHTML(p.address || `${p.country} ${p.city}`)}</div>
+          <div class="text-xs font-medium text-ink break-words">${escapeHTML(p.address || `${p.country} ${p.city}`)}</div>
           <div class="text-[10px] text-stone font-mono mt-0.5">${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}</div>
         </div>
         <a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="shrink-0 bg-ink hover:bg-zinc-800 text-white text-[11px] font-medium px-3.5 py-2 rounded-full flex items-center gap-1.5 transition">
@@ -848,13 +887,13 @@ function renderDetailSheet(p) {
 
       <div class="space-y-2">
         <div class="text-[11px] text-stone font-semibold uppercase tracking-widest">我的心得</div>
-        <p class="text-[13px] text-ink/90 leading-7 bg-white rounded-2xl p-4 border border-ink/6">${escapeHTML(p.review || '暂无详细心得')}</p>
+        <p class="text-[13px] text-ink/90 leading-7 bg-white rounded-2xl p-4 border border-ink/6 break-words whitespace-pre-line">${escapeHTML(p.review || '暂无详细心得')}</p>
       </div>
 
       ${p.notes ? `
         <div class="bg-amber-50/75 border border-amber-900/10 rounded-2xl p-3.5 flex gap-2.5 text-xs text-amber-950/85">
           <i data-lucide="info" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
-          <span class="leading-relaxed">${escapeHTML(p.notes)}</span>
+          <span class="leading-relaxed break-words">${escapeHTML(p.notes)}</span>
         </div>
       ` : ''}
 
@@ -876,6 +915,9 @@ function renderDetailSheet(p) {
   sheet.classList.add('translate-y-0', 'lg:translate-x-0', 'opacity-100', 'pointer-events-auto');
 
   document.getElementById('closeDetailBtn').addEventListener('click', closeDetailSheet);
+  const editBtn = document.getElementById('editPlaceBtn');
+  if (editBtn) editBtn.addEventListener('click', () => openEditModal(p));
+
   const askDel = document.getElementById('askDeleteBtn');
   if (askDel) askDel.addEventListener('click', () => { state.pendingDeleteId = p.id; renderDetailSheet(p); });
   const confDel = document.getElementById('confirmDeleteBtn');
@@ -907,7 +949,7 @@ function closeDetailSheet() {
 }
 
 // =============================================================================
-// ADD MODAL + REGION-SPECIFIC POI SEARCH (GAODE CHINA / PHOTON OVERSEAS)
+// ADD / EDIT MODAL + REGION-SPECIFIC POI SEARCH
 // =============================================================================
 function updateMatchedSummary() {
   const c = document.getElementById('fCountry').value.trim() || (IS_OVERSEAS ? '海外' : '中国');
@@ -919,6 +961,18 @@ function updateMatchedSummary() {
 }
 
 function openAddModal() {
+  state.editingPlaceId = null;
+  document.getElementById('addPlaceForm').reset();
+  document.getElementById('poiSearchInput').value = '';
+  document.getElementById('customTagInput').value = '';
+  document.getElementById('manualLocBox').classList.add('hidden');
+
+  state.formCat = 'restaurant';
+  state.formPrice = '¥50-150';
+  state.formRating1 = 3;
+  state.formRating2 = 3;
+  state.formTags = [];
+
   const center = map.getCenter();
   if (!state.pickingLocation) {
     let lat = center.lat, lng = center.lng;
@@ -929,8 +983,16 @@ function openAddModal() {
     state.formLat = Number(lat.toFixed(5));
     state.formLng = Number(lng.toFixed(5));
   }
+
+  document.getElementById('fCountry').value = IS_OVERSEAS ? '' : '中国';
+  document.getElementById('fCity').value = state.selectedCity !== 'all' ? state.selectedCity : (IS_OVERSEAS ? '' : '深圳');
+  document.getElementById('fAddress').value = '';
   document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
-  if (state.selectedCity !== 'all') document.getElementById('fCity').value = state.selectedCity;
+
+  document.getElementById('addModalTitle').textContent = IS_OVERSEAS ? '新增海外足迹' : '新增国内足迹';
+  document.getElementById('addModalSub').textContent = IS_OVERSEAS ? '全球 POI 自动匹配 · WGS-84 原生坐标' : '高德自动匹配国内位置与精准纠偏';
+  document.getElementById('submitPlaceBtn').textContent = IS_OVERSEAS ? '保存海外足迹' : '保存足迹';
+
   document.getElementById('poiResults').classList.add('hidden');
   updateMatchedSummary();
   syncAddFormUI();
@@ -938,7 +1000,41 @@ function openAddModal() {
   if (window.lucide) lucide.createIcons();
 }
 
+function openEditModal(place) {
+  state.editingPlaceId = place.id;
+  document.getElementById('poiSearchInput').value = '';
+  document.getElementById('customTagInput').value = '';
+  document.getElementById('poiResults').classList.add('hidden');
+  document.getElementById('manualLocBox').classList.add('hidden');
+
+  document.getElementById('fName').value = place.name || '';
+  document.getElementById('fCountry').value = place.country || (IS_OVERSEAS ? '' : '中国');
+  document.getElementById('fCity').value = place.city || '';
+  document.getElementById('fAddress').value = place.address || '';
+  document.getElementById('fReview').value = place.review || '';
+  document.getElementById('fNotes').value = place.notes || '';
+
+  state.formCat = place.category || 'restaurant';
+  state.formPrice = place.price || '¥50-150';
+  state.formRating1 = Number(place.rating1) || 3;
+  state.formRating2 = Number(place.rating2) || 3;
+  state.formLat = Number(place.lat);
+  state.formLng = Number(place.lng);
+  state.formTags = Array.isArray(place.tags) ? [...place.tags] : [];
+
+  document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
+  document.getElementById('addModalTitle').textContent = '编辑足迹';
+  document.getElementById('addModalSub').textContent = '修改店名、位置、评分、标签或心得';
+  document.getElementById('submitPlaceBtn').textContent = '保存修改';
+
+  updateMatchedSummary();
+  syncAddFormUI();
+  document.getElementById('addModalOverlay').classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
+}
+
 function closeAddModal() {
+  state.editingPlaceId = null;
   document.getElementById('addModalOverlay').classList.add('hidden');
 }
 
@@ -1129,9 +1225,10 @@ async function handleAddSubmit() {
     return;
   }
 
+  const editingId = state.editingPlaceId;
   state.isSaving = true;
   const btn = document.getElementById('submitPlaceBtn');
-  btn.textContent = '保存中...';
+  btn.textContent = editingId ? '更新中...' : '保存中...';
 
   try {
     const payload = {
@@ -1150,28 +1247,34 @@ async function handleAddSubmit() {
       notes: document.getElementById('fNotes').value.trim()
     };
 
-    const created = await createPlace(payload);
+    const saved = editingId
+      ? await updatePlaceById(editingId, payload)
+      : await createPlace(payload);
+
     document.getElementById('addPlaceForm').reset();
     state.formTags = [];
     state.formPrice = '¥50-150';
     closeAddModal();
 
-    state.selectedCity = 'all';
-    state.selectedCategory = 'all';
+    if (!editingId) {
+      state.selectedCity = 'all';
+      state.selectedCategory = 'all';
+    }
     renderAll();
 
-    const belongsHere = IS_OVERSEAS ? !isDomesticPlace(created) : isDomesticPlace(created);
+    const belongsHere = IS_OVERSEAS ? !isDomesticPlace(saved) : isDomesticPlace(saved);
     if (belongsHere) {
-      selectPlace(created.id, true);
-      showToast(`已保存「${created.name}」`);
+      selectPlace(saved.id, true);
+      showToast(editingId ? `已更新「${saved.name}」` : `已保存「${saved.name}」`);
     } else {
-      showToast(`已保存「${created.name}」，已归入${IS_OVERSEAS ? '国内版' : '海外版'}`);
+      closeDetailSheet();
+      showToast(`已保存「${saved.name}」，已归入${IS_OVERSEAS ? '国内版' : '海外版'}`);
     }
   } catch (err) {
-    showToast('保存失败：' + err.message);
+    showToast((editingId ? '更新失败：' : '保存失败：') + err.message);
   } finally {
     state.isSaving = false;
-    btn.textContent = IS_OVERSEAS ? '保存海外足迹' : '保存足迹';
+    btn.textContent = state.editingPlaceId ? '保存修改' : (IS_OVERSEAS ? '保存海外足迹' : '保存足迹');
   }
 }
 
