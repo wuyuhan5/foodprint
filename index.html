@@ -247,16 +247,13 @@
           </div>
         </div>
 
-        <!-- Price Tier -->
+        <!-- Exact Price / Ticket -->
         <div>
-          <label class="block text-[11px] font-semibold uppercase tracking-wider text-stone mb-1.5">人均 / 门票</label>
-          <div id="fPriceGroup" class="grid grid-cols-5 gap-1.5">
-            <button type="button" data-price="免费" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">免费</button>
-            <button type="button" data-price="¥50内" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">¥50内</button>
-            <button type="button" data-price="¥50-150" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">50-150</button>
-            <button type="button" data-price="¥150-300" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">150-300</button>
-            <button type="button" data-price="¥300+" class="f-price-btn py-2 rounded-xl text-[11px] font-medium border transition">¥300+</button>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="fPrice" class="block text-[11px] font-semibold uppercase tracking-wider text-stone">人均 / 门票</label>
+            <button type="button" id="setFreePriceBtn" class="text-[10px] font-medium text-stone hover:text-ink transition">设为免费</button>
           </div>
+          <input id="fPrice" type="text" placeholder="搜店自动同步具体人均（如 ¥88），也可手动修改" class="w-full bg-white border border-ink/10 rounded-2xl px-4 py-2.5 text-xs text-ink placeholder:text-stone/50 focus:outline-none focus:ring-2 focus:ring-ink/15" />
         </div>
 
         <!-- 3-Star Ratings -->

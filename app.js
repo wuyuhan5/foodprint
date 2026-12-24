@@ -37,7 +37,7 @@ const DEMO_PLACES = [
     lng: 114.04898,
     rating1: 3,
     rating2: 3,
-    price: '¥150-300',
+    price: '¥188',
     tags: ['超级美味', '值得二刷', '约会首选'],
     review: '每次不知道吃什么都会回访的宝藏小馆，光线和出品都很稳。',
     notes: '营业时间：11:30-14:30, 17:30-22:00\n周末晚餐建议提前一天订窗边位。',
@@ -54,7 +54,7 @@ const DEMO_PLACES = [
     lng: 113.99107,
     rating1: 3,
     rating2: 3,
-    price: '¥50内',
+    price: '¥42',
     tags: ['拍照氛围', '适合聊天', '安静放空'],
     review: '藏在创意园老厂房树影里的洞石吧台，冰 Dirty 和巴斯克蛋糕很绝。',
     notes: '营业时间：10:00-19:30\n下午三点斜阳洒在桌面最好看。',
@@ -71,7 +71,7 @@ const DEMO_PLACES = [
     lng: 139.71252,
     rating1: 3,
     rating2: 2,
-    price: '¥50-150',
+    price: '¥95',
     tags: ['超级美味', '适合独食', '值得二刷'],
     review: '一对一选豆冲煮体验极佳，顺便带两包小众烘焙商熟豆回深圳。',
     notes: '营业时间：10:00-18:00\n无堂食座位，工作日早十点基本不用排队。',
@@ -96,7 +96,6 @@ const state = {
   pendingDeleteId: null,
   poiSource: IS_OVERSEAS ? 'global' : (HAS_AMAP ? 'cn' : 'global'),
   formCat: 'restaurant',
-  formPrice: '¥50-150',
   formRating1: 3,
   formRating2: 3,
   formLat: IS_OVERSEAS ? 35.6762 : 22.53633,
@@ -109,20 +108,38 @@ function canEdit() {
 }
 
 // =============================================================================
-// BUSINESS INFO HELPERS (Open Hours + Price Tier Mapping)
+// BUSINESS INFO HELPERS (Open Hours + Exact Price Formatting)
 // =============================================================================
 function cleanAmapStr(v) {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-function mapCostToPriceTier(costRaw) {
+function formatAmapCost(costRaw) {
   const num = parseFloat(cleanAmapStr(costRaw));
-  if (!Number.isFinite(num) || num < 0) return null;
+  if (!Number.isFinite(num) || num < 0) return '';
   if (num === 0) return '免费';
-  if (num <= 50) return '¥50内';
-  if (num <= 150) return '¥50-150';
-  if (num <= 300) return '¥150-300';
-  return '¥300+';
+  return `¥${Math.round(num)}`;
+}
+
+function normalizePriceInput(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s === '0' || s === '¥0') return '免费';
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = parseFloat(s);
+    return n === 0 ? '免费' : `¥${Number.isInteger(n) ? n : n}`;
+  }
+  return s;
+}
+
+function formatDisplayPrice(price, category) {
+  const s = String(price || '').trim();
+  if (!s) return '';
+  if (s === '免费' || /人均|\/人|门票|内|-|\+/.test(s)) return s;
+  if (/^[¥￥$€£]/.test(s)) {
+    return category === 'attraction' ? `门票 ${s}` : `人均 ${s}`;
+  }
+  return s;
 }
 
 function parsePlaceNotes(rawNotes) {
@@ -661,7 +678,7 @@ function renderSidePanel() {
             <span>${cat.emoji}</span>
             <span>${cat.label}</span>
           </span>
-          <span class="text-[10px] text-stone tracking-wide truncate">${escapeHTML(p.country)} · ${escapeHTML(p.city)} · ${escapeHTML(p.price)}</span>
+          <span class="text-[10px] text-stone tracking-wide truncate">${escapeHTML([p.country, p.city, formatDisplayPrice(p.price, p.category)].filter(Boolean).join(' · '))}</span>
         </div>
         <h3 class="font-serif text-[15px] font-semibold text-ink tracking-tight mt-2 group-hover:text-terracotta transition leading-snug break-words [overflow-wrap:anywhere] line-clamp-2">${escapeHTML(p.name)}</h3>
         <p class="text-xs text-stone/95 line-clamp-2 mt-1 leading-relaxed break-words">${escapeHTML(p.review || p.address)}</p>
@@ -894,7 +911,7 @@ function renderDetailSheet(p) {
         </div>
       </div>
       <div class="mt-4 space-y-1.5 min-w-0">
-        <p class="text-[11px] font-medium tracking-wider uppercase text-stone">${escapeHTML(p.country)} · ${escapeHTML(p.city)} · ${escapeHTML(p.price)}</p>
+        <p class="text-[11px] font-medium tracking-wider uppercase text-stone">${escapeHTML([p.country, p.city, formatDisplayPrice(p.price, p.category)].filter(Boolean).join(' · '))}</p>
         <h2 class="font-serif ${titleSizeClass} font-semibold text-ink tracking-tight break-words [overflow-wrap:anywhere]">${escapeHTML(p.name)}</h2>
       </div>
       <div class="grid grid-cols-2 gap-2.5 mt-4">
@@ -1014,11 +1031,11 @@ function openAddModal() {
   document.getElementById('addPlaceForm').reset();
   document.getElementById('poiSearchInput').value = '';
   document.getElementById('customTagInput').value = '';
+  document.getElementById('fPrice').value = '';
   document.getElementById('fOpenHours').value = '';
   document.getElementById('manualLocBox').classList.add('hidden');
 
   state.formCat = 'restaurant';
-  state.formPrice = '¥50-150';
   state.formRating1 = 3;
   state.formRating2 = 3;
   state.formTags = [];
@@ -1063,11 +1080,11 @@ function openEditModal(place) {
   document.getElementById('fCity').value = place.city || '';
   document.getElementById('fAddress').value = place.address || '';
   document.getElementById('fReview').value = place.review || '';
+  document.getElementById('fPrice').value = place.price || '';
   document.getElementById('fOpenHours').value = openHours;
   document.getElementById('fNotes').value = remark;
 
   state.formCat = place.category || 'restaurant';
-  state.formPrice = place.price || '¥50-150';
   state.formRating1 = Number(place.rating1) || 3;
   state.formRating2 = Number(place.rating2) || 3;
   state.formLat = Number(place.lat);
@@ -1127,8 +1144,7 @@ async function searchAmapPois(q) {
             address: `${cleanAmapStr(p.adname)}${cleanAmapStr(p.address)}`.trim(),
             lat: Number(wgs.lat.toFixed(5)),
             lng: Number(wgs.lng.toFixed(5)),
-            costNum: costStr ? Math.round(parseFloat(costStr)) : null,
-            priceTier: mapCostToPriceTier(costStr),
+            exactPrice: formatAmapCost(costStr),
             openHours
           };
         });
@@ -1156,8 +1172,7 @@ async function searchAmapPois(q) {
       address: `${cleanAmapStr(p.adname)}${cleanAmapStr(p.address)}`.trim(),
       lat: Number(wgs.lat.toFixed(5)),
       lng: Number(wgs.lng.toFixed(5)),
-      costNum: costStr ? Math.round(parseFloat(costStr)) : null,
-      priceTier: mapCostToPriceTier(costStr),
+      exactPrice: formatAmapCost(costStr),
       openHours
     };
   });
@@ -1189,8 +1204,7 @@ async function runPoiSearch() {
             address: [props.district, props.street, props.housenumber].filter(Boolean).join(' ') || props.city || '',
             lat: Number(lat.toFixed(5)),
             lng: Number(lng.toFixed(5)),
-            costNum: null,
-            priceTier: null,
+            exactPrice: '',
             openHours: ''
           };
         });
@@ -1208,7 +1222,7 @@ async function runPoiSearch() {
 
   box.innerHTML = results.map((item, idx) => {
     const bizMeta = [
-      Number.isFinite(item.costNum) && item.costNum > 0 ? `人均约 ¥${item.costNum}` : '',
+      item.exactPrice ? (item.exactPrice === '免费' ? '免费' : `人均 ${item.exactPrice}`) : '',
       item.openHours ? item.openHours : ''
     ].filter(Boolean).join(' · ');
 
@@ -1236,9 +1250,9 @@ async function runPoiSearch() {
       document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
 
       const syncedBits = [];
-      if (chosen.priceTier) {
-        state.formPrice = chosen.priceTier;
-        syncedBits.push(Number.isFinite(chosen.costNum) && chosen.costNum > 0 ? `人均约 ¥${chosen.costNum}` : chosen.priceTier);
+      if (chosen.exactPrice) {
+        document.getElementById('fPrice').value = chosen.exactPrice;
+        syncedBits.push(chosen.exactPrice === '免费' ? '免费' : `人均 ${chosen.exactPrice}`);
       }
       if (chosen.openHours) {
         document.getElementById('fOpenHours').value = chosen.openHours;
@@ -1256,16 +1270,6 @@ async function runPoiSearch() {
 function syncAddFormUI() {
   document.querySelectorAll('.f-cat-btn').forEach(btn => {
     const active = btn.getAttribute('data-cat') === state.formCat;
-    btn.classList.toggle('bg-ink', active);
-    btn.classList.toggle('text-white', active);
-    btn.classList.toggle('border-ink', active);
-    btn.classList.toggle('bg-white', !active);
-    btn.classList.toggle('text-ink', !active);
-    btn.classList.toggle('border-ink/10', !active);
-  });
-
-  document.querySelectorAll('.f-price-btn').forEach(btn => {
-    const active = btn.getAttribute('data-price') === state.formPrice;
     btn.classList.toggle('bg-ink', active);
     btn.classList.toggle('text-white', active);
     btn.classList.toggle('border-ink', active);
@@ -1362,7 +1366,7 @@ async function handleAddSubmit() {
       lng: state.formLng,
       rating1: state.formRating1,
       rating2: state.formRating2,
-      price: state.formPrice,
+      price: normalizePriceInput(document.getElementById('fPrice').value),
       tags: [...state.formTags],
       review: document.getElementById('fReview').value.trim(),
       notes: packedNotes
@@ -1374,7 +1378,6 @@ async function handleAddSubmit() {
 
     document.getElementById('addPlaceForm').reset();
     state.formTags = [];
-    state.formPrice = '¥50-150';
     closeAddModal();
 
     if (!editingId) {
@@ -1423,7 +1426,7 @@ function runRandomShuffle(pool) {
     if (ticks >= 10) {
       clearInterval(timer);
       currentRandomPlace = c;
-      subEl.textContent = `${c.country} · ${c.city} · ${CATEGORIES[c.category].emoji} ${CATEGORIES[c.category].label} · ${c.price}`;
+      subEl.textContent = [c.country, c.city, `${CATEGORIES[c.category].emoji} ${CATEGORIES[c.category].label}`, formatDisplayPrice(c.price, c.category)].filter(Boolean).join(' · ');
     }
   }, 65);
 }
@@ -1510,8 +1513,8 @@ document.getElementById('addModalOverlay').addEventListener('click', (e) => { if
 document.querySelectorAll('.f-cat-btn').forEach(btn => {
   btn.addEventListener('click', () => { state.formCat = btn.getAttribute('data-cat'); syncAddFormUI(); });
 });
-document.querySelectorAll('.f-price-btn').forEach(btn => {
-  btn.addEventListener('click', () => { state.formPrice = btn.getAttribute('data-price'); syncAddFormUI(); });
+document.getElementById('setFreePriceBtn').addEventListener('click', () => {
+  document.getElementById('fPrice').value = '免费';
 });
 
 document.getElementById('poiSearchBtn').addEventListener('click', runPoiSearch);
