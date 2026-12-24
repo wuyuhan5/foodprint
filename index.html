@@ -82,7 +82,7 @@
     </div>
 
     <!-- Center: 4-Category Filter Pills -->
-    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5">
+    <div id="categoryBarWrap" class="flex items-center gap-2 overflow-x-auto no-scrollbar pointer-events-auto pb-0.5">
       <div id="categoryPills" class="flex items-center gap-1.5"></div>
     </div>
 
@@ -90,7 +90,7 @@
     <div class="hidden lg:flex items-center gap-2 pointer-events-auto">
       <button id="mapStyleBtnDesktop" title="切换地图底图风格" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5">
         <i data-lucide="layers" class="w-3.5 h-3.5 text-stone"></i>
-        <span id="mapStyleLabelDesktop">极简浅灰</span>
+        <span id="mapStyleLabelDesktop">高德极简</span>
       </button>
       <button id="randomBtnDesktop" class="glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-ink hover:bg-white transition flex items-center gap-1.5 active:scale-95">
         <i data-lucide="dices" class="w-3.5 h-3.5 text-terracotta"></i>
@@ -104,7 +104,7 @@
   </header>
 
   <!-- DESKTOP LEFT FLOATING SIDEBAR / MOBILE FULL-HEIGHT LIST & PROFILE -->
-  <aside id="sidePanel" class="fixed z-[850] top-20 bottom-20 left-4 right-4 lg:right-auto lg:bottom-5 lg:w-[376px] glass-panel rounded-[26px] flex flex-col overflow-hidden sheet-transition hidden lg:flex">
+  <aside id="sidePanel" class="fixed z-[850] top-28 lg:top-20 bottom-20 left-4 right-4 lg:right-auto lg:bottom-5 lg:w-[376px] glass-panel rounded-[26px] flex flex-col overflow-hidden sheet-transition hidden lg:flex">
     <div class="hidden lg:flex items-center justify-between px-4 pt-4 pb-3 border-b border-ink/5 shrink-0">
       <div class="flex items-center bg-paper p-1 rounded-full border border-ink/5 w-full">
         <button data-tab="map" class="desktop-tab flex-1 py-1.5 rounded-full text-xs font-medium transition flex items-center justify-center gap-1.5">

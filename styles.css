@@ -113,3 +113,8 @@ html, body {
 .star-btn:hover {
   transform: scale(1.18);
 }
+
+/* Subtle low-saturation editorial filter for AMap tiles so it matches the warm minimalist UI */
+.amap-editorial-tiles {
+  filter: saturate(0.28) brightness(1.03) contrast(0.95);
+}

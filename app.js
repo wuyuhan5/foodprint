@@ -86,7 +86,7 @@ const state = {
   searchQuery: '',
   sortBy: 'newest',
   selectedPlaceId: null,
-  mapStyle: 'light',
+  mapStyle: 'amap',
   pickingLocation: false,
   pendingDeleteId: null,
   poiSource: HAS_AMAP ? 'cn' : 'global',
@@ -158,20 +158,33 @@ const map = L.map('map', {
   attributionControl: true
 });
 
-const lightGroup = L.tileLayer(
-  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-  { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }
+const amapLayer = L.tileLayer(
+  'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+  { maxZoom: 18, subdomains: '1234', className: 'amap-editorial-tiles', attribution: '&copy; 高德地图' }
 ).addTo(map);
-const streetLayer = L.tileLayer(
+const globalLayer = L.tileLayer(
   'https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
   { maxZoom: 18, attribution: 'Tiles &copy; Esri' }
 );
+
+function toDisplayLatLng(lat, lng) {
+  if (state.mapStyle === 'amap' && isInChina(lat, lng)) {
+    const g = wgs84ToGcj02(lat, lng);
+    return [g.lat, g.lng];
+  }
+  return [lat, lng];
+}
 const markersLayer = L.layerGroup().addTo(map);
 
 map.on('click', async (e) => {
   if (state.pickingLocation) {
-    state.formLat = Number(e.latlng.lat.toFixed(5));
-    state.formLng = Number(e.latlng.lng.toFixed(5));
+    let lat = e.latlng.lat, lng = e.latlng.lng;
+    if (state.mapStyle === 'amap' && isInChina(lat, lng)) {
+      const wgs = gcj02ToWgs84(lat, lng);
+      lat = wgs.lat; lng = wgs.lng;
+    }
+    state.formLat = Number(lat.toFixed(5));
+    state.formLng = Number(lng.toFixed(5));
     document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
     exitPickMode(true);
     showToast('已更新坐标，正在解析城市...');
@@ -406,9 +419,9 @@ function flyToSelectedCity() {
   const padTL = window.innerWidth >= 1024 ? [410, 90] : [50, 90];
   const padBR = [60, 60];
   if (filtered.length === 1) {
-    map.flyTo([filtered[0].lat, filtered[0].lng], 14, { duration: 0.9 });
+    map.flyTo(toDisplayLatLng(filtered[0].lat, filtered[0].lng), 14, { duration: 0.9 });
   } else {
-    const bounds = L.latLngBounds(filtered.map(p => [p.lat, p.lng]));
+    const bounds = L.latLngBounds(filtered.map(p => toDisplayLatLng(p.lat, p.lng)));
     map.flyToBounds(bounds, { paddingTopLeft: padTL, paddingBottomRight: padBR, maxZoom: 13, duration: 0.9 });
   }
 }
@@ -426,7 +439,7 @@ function renderMarkers() {
         <div class="fp-pin-label">${escapeHTML(p.name.length > 9 ? p.name.slice(0, 9) + '…' : p.name)}</div>
       </div>
     `;
-    const marker = L.marker([p.lat, p.lng], {
+    const marker = L.marker(toDisplayLatLng(p.lat, p.lng), {
       icon: L.divIcon({ className: 'fp-pin-wrapper', html: iconHtml, iconSize: [36, 36], iconAnchor: [18, 36] })
     });
     marker.on('click', () => selectPlace(p.id, true));
@@ -440,18 +453,25 @@ function renderSidePanel() {
   const contentEl = document.getElementById('panelContent');
   const isDesktop = window.innerWidth >= 1024;
 
+  const catWrap = document.getElementById('categoryBarWrap');
   if (!isDesktop) {
     if (state.activeTab === 'map') {
       sidePanel.classList.add('hidden');
       document.getElementById('mobileMapControls').classList.remove('hidden');
+      if (catWrap) catWrap.classList.remove('hidden');
     } else {
       sidePanel.classList.remove('hidden');
       sidePanel.classList.add('flex');
       document.getElementById('mobileMapControls').classList.add('hidden');
+      const isProf = state.activeTab === 'profile';
+      if (catWrap) catWrap.classList.toggle('hidden', isProf);
+      sidePanel.classList.toggle('top-16', isProf);
+      sidePanel.classList.toggle('top-28', !isProf);
     }
   } else {
     sidePanel.classList.remove('hidden');
     sidePanel.classList.add('flex');
+    if (catWrap) catWrap.classList.remove('hidden');
   }
 
   document.querySelectorAll('.desktop-tab').forEach(btn => {
@@ -676,7 +696,7 @@ function selectPlace(id, panMap = false) {
   renderSidePanel();
   renderDetailSheet(place);
   if (panMap) {
-    map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 14), { duration: 0.75 });
+    map.flyTo(toDisplayLatLng(place.lat, place.lng), Math.max(map.getZoom(), 14), { duration: 0.75 });
   }
 }
 
@@ -1092,19 +1112,20 @@ function runRandomShuffle(pool) {
 }
 
 function toggleMapStyle() {
-  if (state.mapStyle === 'light') {
-    map.removeLayer(lightGroup);
-    streetLayer.addTo(map);
-    state.mapStyle = 'street';
-    document.getElementById('mapStyleLabelDesktop').textContent = '街道详情';
-    showToast('已切换为街道详情底图');
+  if (state.mapStyle === 'amap') {
+    map.removeLayer(amapLayer);
+    globalLayer.addTo(map);
+    state.mapStyle = 'global';
+    document.getElementById('mapStyleLabelDesktop').textContent = '海外全球';
+    showToast('已切换为海外全球底图');
   } else {
-    map.removeLayer(streetLayer);
-    lightGroup.addTo(map);
-    state.mapStyle = 'light';
-    document.getElementById('mapStyleLabelDesktop').textContent = '极简浅灰';
-    showToast('已切换为极简浅灰底图');
+    map.removeLayer(globalLayer);
+    amapLayer.addTo(map);
+    state.mapStyle = 'amap';
+    document.getElementById('mapStyleLabelDesktop').textContent = '高德极简';
+    showToast('已切换为高德清爽极简底图');
   }
+  renderMarkers();
 }
 
 function renderAll() {
