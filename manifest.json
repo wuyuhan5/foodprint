@@ -1,0 +1,16 @@
+{
+  "name": "FoodPrint · 私人全球美食与灵感地图",
+  "short_name": "FoodPrint",
+  "description": "个人亲测的全球餐厅、咖啡甜品、酒吧与景点地图",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#18181B",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%2318181B'/><text x='50' y='66' font-size='52' text-anchor='middle'>🐾</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
