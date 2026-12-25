@@ -191,7 +191,7 @@
       <div class="px-6 pt-5 pb-3.5 bg-white/85 backdrop-blur border-b border-ink/5 flex items-center justify-between shrink-0">
         <div>
           <h2 id="addModalTitle" class="font-serif text-lg font-semibold tracking-tight text-ink">新增海外足迹</h2>
-          <p id="addModalSub" class="text-[11px] text-stone mt-0.5">全球 POI 自动匹配 · WGS-84 原生坐标</p>
+          <p id="addModalSub" class="text-[11px] text-stone mt-0.5">支持搜店、粘贴经纬度 / Google 完整链接</p>
         </div>
         <button id="closeAddModalBtn" class="w-8 h-8 rounded-full bg-paper hover:bg-ink/5 flex items-center justify-center text-stone hover:text-ink transition">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -212,7 +212,7 @@
           </div>
           <div class="relative">
             <i data-lucide="search" class="w-3.5 h-3.5 text-stone absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input id="poiSearchInput" type="text" placeholder="输入海外店名、英文名或地标..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
+            <input id="poiSearchInput" type="text" placeholder="输入海外店名、经纬度或 Google Maps 完整链接..." class="w-full bg-paper border border-ink/10 rounded-xl pl-9 pr-16 py-2.5 text-xs text-ink placeholder:text-stone/60 focus:outline-none focus:ring-2 focus:ring-ink/15" />
             <button type="button" id="poiSearchBtn" class="absolute right-1.5 top-1/2 -translate-y-1/2 bg-ink text-white text-[10px] font-medium px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 transition">匹配</button>
           </div>
           <div id="poiResults" class="hidden max-h-44 overflow-y-auto no-scrollbar divide-y divide-ink/5 rounded-xl border border-ink/8 bg-paper/70"></div>

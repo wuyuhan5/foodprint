@@ -4,6 +4,7 @@
 const CFG = window.FOODPRINT_CONFIG || {};
 const HAS_SUPABASE = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 const HAS_AMAP = Boolean(CFG.AMAP_WEB_KEY);
+const HAS_GOOGLE_MAPS = Boolean(CFG.GOOGLE_MAPS_API_KEY);
 const sb = HAS_SUPABASE && window.supabase
   ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
   : null;
@@ -1057,7 +1058,7 @@ function openAddModal() {
   document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
 
   document.getElementById('addModalTitle').textContent = IS_OVERSEAS ? '新增海外足迹' : '新增国内足迹';
-  document.getElementById('addModalSub').textContent = IS_OVERSEAS ? '全球 POI 自动匹配 · WGS-84 原生坐标' : '高德自动匹配位置、人均与营业时间';
+  document.getElementById('addModalSub').textContent = IS_OVERSEAS ? (HAS_GOOGLE_MAPS ? 'Google Maps 搜店 · 也支持粘贴坐标与链接' : '支持搜店、粘贴经纬度 / Google 完整链接') : '高德自动匹配位置、人均与营业时间';
   document.getElementById('submitPlaceBtn').textContent = IS_OVERSEAS ? '保存海外足迹' : '保存足迹';
 
   document.getElementById('poiResults').classList.add('hidden');
@@ -1178,10 +1179,122 @@ async function searchAmapPois(q) {
   });
 }
 
+function parseLocationInput(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  // Detect Google Maps short links that browsers cannot expand due to CORS
+  if (/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(s)) {
+    return { type: 'short_link' };
+  }
+
+  // 1. Direct lat, lng coordinates (e.g. "35.66515, 139.71252" or "35.66515，139.71252")
+  const coordMatch = s.match(/^\(?(-?\d{1,2}(?:\.\d+)?)\s*[,，\s]+\s*(-?\d{1,3}(?:\.\d+)?)\)?$/);
+  if (coordMatch) {
+    const lat = parseFloat(coordMatch[1]);
+    const lng = parseFloat(coordMatch[2]);
+    if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { type: 'coords', lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)), name: '' };
+    }
+  }
+
+  // 2. Google Maps full URL (prioritize exact pin !3dLAT!4dLNG, fallback to @LAT,LNG or ?q=LAT,LNG)
+  if (/https?:\/\//i.test(s) || /google\.[^/\s]+\/maps/i.test(s)) {
+    let lat = null, lng = null, name = '';
+    const pinMatch = s.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+    const atMatch = s.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+    const qMatch = s.match(/[?&](?:q|query|ll)=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+    const m = pinMatch || atMatch || qMatch;
+    if (m) {
+      lat = parseFloat(m[1]);
+      lng = parseFloat(m[2]);
+    }
+    const placeMatch = s.match(/\/maps\/place\/([^/@?]+)/i);
+    if (placeMatch) {
+      try {
+        name = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+      } catch (e) {}
+    }
+    if (lat !== null && lng !== null && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { type: 'url', lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)), name };
+    }
+  }
+
+  return null;
+}
+
+async function searchGooglePlaces(q) {
+  if (!HAS_GOOGLE_MAPS) return [];
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': CFG.GOOGLE_MAPS_API_KEY,
+        'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.addressComponents,places.regularOpeningHours.weekdayDescriptions,places.priceRange'
+      },
+      body: JSON.stringify({ textQuery: q, languageCode: 'zh-CN', pageSize: 6 })
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.places || []).filter(p => p.location).map(p => {
+      const comps = Array.isArray(p.addressComponents) ? p.addressComponents : [];
+      const findComp = (type) => comps.find(c => Array.isArray(c.types) && c.types.includes(type))?.longText || '';
+      const country = findComp('country') || '海外';
+      const city = findComp('locality') || findComp('administrative_area_level_1') || findComp('sublocality') || '';
+      const weekdays = p.regularOpeningHours?.weekdayDescriptions;
+      const openHours = Array.isArray(weekdays) && weekdays.length ? weekdays.join('；') : '';
+      let exactPrice = '';
+      const pr = p.priceRange;
+      if (pr?.startPrice?.units || pr?.endPrice?.units) {
+        const cur = pr.startPrice?.currencyCode || pr.endPrice?.currencyCode || '';
+        const sym = ({ CNY: '¥', JPY: '¥', USD: '$', EUR: '€', GBP: '£', HKD: 'HK$', TWD: 'NT$' })[cur] || (cur ? `${cur} ` : '');
+        const sUnits = pr.startPrice?.units;
+        const eUnits = pr.endPrice?.units;
+        if (sUnits && eUnits) exactPrice = `${sym}${sUnits}-${eUnits}`;
+        else if (sUnits) exactPrice = `${sym}${sUnits}`;
+        else if (eUnits) exactPrice = `${sym}${eUnits}`;
+      }
+      return {
+        name: p.displayName?.text || q,
+        country,
+        city,
+        address: p.formattedAddress || '',
+        lat: Number(Number(p.location.latitude).toFixed(5)),
+        lng: Number(Number(p.location.longitude).toFixed(5)),
+        exactPrice,
+        openHours
+      };
+    });
+  } catch (e) {
+    return [];
+  }
+}
+
 async function runPoiSearch() {
   const q = document.getElementById('poiSearchInput').value.trim();
   const box = document.getElementById('poiResults');
-  if (!q) { showToast('请输入店名或地标关键词'); return; }
+  if (!q) { showToast('请输入店名、经纬度或 Google Maps 完整链接'); return; }
+
+  // Direct coordinate or Google Maps URL parsing (works on both domestic & overseas)
+  const parsed = parseLocationInput(q);
+  if (parsed?.type === 'short_link') {
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone leading-relaxed">Google Maps 短链受浏览器安全限制无法直接展开。请在 Google Maps 长按地图复制经纬度（如 <span class="font-mono text-ink">35.6651, 139.7125</span>），或在浏览器打开后复制完整链接再粘贴。</div>`;
+    return;
+  }
+  if (parsed && (parsed.type === 'coords' || parsed.type === 'url')) {
+    state.formLat = parsed.lat;
+    state.formLng = parsed.lng;
+    document.getElementById('fCoordDisplay').textContent = `${state.formLat}, ${state.formLng}`;
+    if (parsed.name && !document.getElementById('fName').value.trim()) {
+      document.getElementById('fName').value = parsed.name;
+    }
+    box.classList.add('hidden');
+    showToast(parsed.name ? `已识别「${parsed.name}」，正在补全地址...` : '已识别坐标，正在补全地址...');
+    await reverseGeocode(state.formLat, state.formLng);
+    return;
+  }
 
   box.classList.remove('hidden');
   box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone">正在搜索位置与营业信息...</div>`;
@@ -1191,23 +1304,28 @@ async function runPoiSearch() {
     if (!IS_OVERSEAS && HAS_AMAP) {
       results = await searchAmapPois(q);
     } else {
-      const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
-      if (res.ok) {
-        const data = await res.json();
-        results = (data.features || []).map(f => {
-          const props = f.properties || {};
-          const [lng, lat] = f.geometry.coordinates;
-          return {
-            name: props.name || q,
-            country: props.country || '海外',
-            city: props.city || props.state || props.county || props.country || '',
-            address: [props.district, props.street, props.housenumber].filter(Boolean).join(' ') || props.city || '',
-            lat: Number(lat.toFixed(5)),
-            lng: Number(lng.toFixed(5)),
-            exactPrice: '',
-            openHours: ''
-          };
-        });
+      if (IS_OVERSEAS && HAS_GOOGLE_MAPS) {
+        results = await searchGooglePlaces(q);
+      }
+      if (results.length === 0) {
+        const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
+        if (res.ok) {
+          const data = await res.json();
+          results = (data.features || []).map(f => {
+            const props = f.properties || {};
+            const [lng, lat] = f.geometry.coordinates;
+            return {
+              name: props.name || q,
+              country: props.country || '海外',
+              city: props.city || props.state || props.county || props.country || '',
+              address: [props.district, props.street, props.housenumber].filter(Boolean).join(' ') || props.city || '',
+              lat: Number(lat.toFixed(5)),
+              lng: Number(lng.toFixed(5)),
+              exactPrice: '',
+              openHours: ''
+            };
+          });
+        }
       }
     }
   } catch (e) {}
@@ -1215,7 +1333,7 @@ async function runPoiSearch() {
   if (results.length === 0) {
     const tip = (!IS_OVERSEAS && !HAS_AMAP)
       ? '尚未配置高德 Key，请点击上方「地图点选」。'
-      : '未找到精确结果，可尝试英文名或点击上方「地图点选」。';
+      : '未找到精确结果，可粘贴 Google Maps 经纬度 / 完整链接，或点击上方「地图点选」。';
     box.innerHTML = `<div class="px-3.5 py-3 text-[11px] text-stone">${tip}</div>`;
     return;
   }
